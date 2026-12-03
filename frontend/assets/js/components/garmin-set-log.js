@@ -11,7 +11,7 @@
  *
  * Backend: POST /api/v3/garmin/import/set-log, GET .../set-log/session/{id},
  * POST .../log-sets (backend/services/garmin/set_log.py).
- * @version 1.0.0
+ * @version 1.1.0
  */
 (function () {
     'use strict';
@@ -235,7 +235,7 @@
           </div>`;
     }
 
-    function cardHtml(card, cardIndex, total) {
+    function cardHtml(card, cardIndex, total, prev) {
         const first = card.entries[0];
         const moveBtns = `
             <button type="button" class="btn btn-sm btn-icon" data-act="card-up" title="Move exercise up" aria-label="Move exercise up" ${cardIndex === 0 ? 'disabled' : ''}><i class="bx bx-up-arrow-alt"></i></button>
@@ -282,6 +282,10 @@
                 ${guessed ? '<span class="badge bg-label-warning" title="A guess: check the name">Check name</span>' : ''}
                 ${plan}
                 <span class="small text-muted gsl-count">${included.length} set${included.length === 1 ? '' : 's'}</span>
+                ${prev && prev.type === 'set' ? `
+                <button type="button" class="btn btn-sm btn-outline-secondary gsl-merge" data-act="card-merge-up"
+                        title="These sets were the same exercise as “${esc(prev.name)}” above">
+                  <i class="bx bx-merge"></i><span class="d-none d-md-inline"> Same as above</span></button>` : ''}
                 ${moveBtns}
               </div>
               ${card.entries.map((e, pos) => setRowHtml(e, pos, card.entries.length)).join('')}
@@ -353,12 +357,13 @@
 
     function render() {
         const list = cards();
-        const known = new Set([...(target() ? target().exercises.map(e => e.name) : []), ...(st.log.known_exercises || [])]);
+        const known = new Set([...(target() ? target().exercises.map(e => e.name) : []), ...list.filter(c => c.type === 'set').map(c => c.name),
+            ...(st.log.known_exercises || [])]);
         st.host.innerHTML = `
           <div class="garmin-set-log" id="garminSetLog">
             ${headerHtml()}
             <datalist id="gslExercises">${[...known].map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
-            <div id="gslCards">${list.map((c, i) => cardHtml(c, i, list.length)).join('')}</div>
+            <div id="gslCards">${list.map((c, i) => cardHtml(c, i, list.length, list[i - 1])).join('')}</div>
             <div class="alert alert-danger small mt-3 d-none" id="gslError" role="alert"></div>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
               <button type="button" class="btn btn-primary px-4" id="gslSave">
@@ -510,6 +515,18 @@
                 reps: src.reps, weight: src.weight, weight_kg: null, weightEdited: true, bodyweight: src.bodyweight,
                 duration_s: null, rest_s: null, avg_heart_rate: null, max_heart_rate: null,
                 accidental: false, included: true, added: true });
+            touch();
+        } else if (act === 'card-merge-up' && ci > 0 && list[ci - 1].type === 'set') {
+            // The watch split one lift into several guesses: these sets join the exercise above.
+            // Not remembered as a name for the watch's guess (it was a wrong guess, not a naming choice).
+            const above = list[ci - 1];
+            above.entries.forEach(en => { en.item.exercise_name = above.name; en.item.edited = true; });
+            list[ci].entries.forEach(en => {
+                en.item.exercise_name = above.name;
+                en.item.edited = true;
+                en.item.no_remember = true;
+            });
+            st.renameOffer = null;
             touch();
         } else if (act === 'card-up' && ci > 0) {
             const card = list[ci];

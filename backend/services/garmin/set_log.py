@@ -295,13 +295,30 @@ def build_performances(items: List[Dict[str, Any]], unit: str, group_ids: Dict[s
 
 
 def _mappings_from(items: List[Dict[str, Any]]) -> Dict[str, str]:
-    """Watch guess -> exercise name, where every included set with that guess got the same name."""
+    """Watch guess -> exercise name, where every included set with that guess got the same name.
+
+    Only naming choices are remembered, not corrections of a wrong guess: sets
+    merged into another exercise ("same as above") are skipped, and so is a name
+    that shares no word with the watch's guess ("Lat Pulldown" -> "Overhead Press").
+    """
     names: Dict[str, set] = {}
+    labels: Dict[str, str] = {}
+    skip = set()
     for it in items:
         key = it.get("garmin_key")
         if it.get("type") == "set" and it.get("included") and key and key.split("/")[0] != "unknown":
             names.setdefault(key, set()).add((it.get("exercise_name") or "").strip())
-    return {k: next(iter(v)) for k, v in names.items() if len(v) == 1 and next(iter(v))}
+            labels[key] = it.get("garmin_label") or key.split("/")[-1]
+            if it.get("no_remember"):
+                skip.add(key)
+    out = {}
+    for key, chosen in names.items():
+        name = next(iter(chosen))
+        if key in skip or len(chosen) != 1 or not name:
+            continue
+        if _words(name) & _words(labels[key]):
+            out[key] = name
+    return out
 
 
 async def save(user_id: str, req: GarminLogSetsRequest) -> GarminImportResult:

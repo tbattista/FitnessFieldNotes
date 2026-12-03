@@ -418,7 +418,21 @@ def test_log_sets_against_a_workout_keeps_every_set_with_its_time():
     assert len(meta["set_log"]["items"]) == 7 and len(meta["activity"]["timeline"]) == 6
     assert len(fake._col(UID, "workouts").stream()) == 1
     # The watch's guess is remembered only where every set with it got one name.
-    assert run(import_service.load_exercise_map(UID)) == {"bench_press": "Dumbbell Bench Press", "push_up": "Dips"}
+    # ("Push Up" -> "Dips" shares no word, so it's treated as a corrected guess, not a name.)
+    assert run(import_service.load_exercise_map(UID)) == {"bench_press": "Dumbbell Bench Press"}
+
+
+def test_corrected_guesses_are_not_remembered_as_names():
+    items = [
+        {"type": "set", "included": True, "garmin_key": "pull_up/lat_pulldown", "garmin_label": "Lat Pulldown",
+         "exercise_name": "Overhead Press"},                                   # wrong guess, renamed by hand
+        {"type": "set", "included": True, "garmin_key": "shoulder_press", "garmin_label": "Shoulder Press",
+         "exercise_name": "Overhead Press"},                                   # a naming choice: shares "press"
+        {"type": "set", "included": True, "garmin_key": "row/upright_row", "garmin_label": "Upright Row",
+         "exercise_name": "Barbell Upright Row", "no_remember": True},         # merged with "same as above"
+        {"type": "set", "included": True, "garmin_key": "squat", "garmin_label": "Squat", "exercise_name": "Back Squat"},
+    ]
+    assert set_log._mappings_from(items) == {"shoulder_press": "Overhead Press", "squat": "Back Squat"}
 
 
 def test_log_sets_new_workout_reopen_and_correct():

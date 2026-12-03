@@ -463,6 +463,30 @@ test.describe('Garmin set log', () => {
             ['Incline Press', 'Bench', 'Bench', 'Bench', 'Push Up', 'Bench']);
     });
 
+    test('the watch split one lift into several guesses: merge them with "same as above"', async ({ page }) => {
+        const calls = await openSetLog(page);
+        await page.selectOption('#gslTarget', '');
+        expect(await cardNames(page)).toEqual([BENCH, 'Push Up', BENCH]);
+        // No merge button under a cardio card; there is one under another exercise.
+        await expect(page.locator('.gsl-card').nth(1).locator('[data-act="card-merge-up"]')).toHaveCount(0);
+
+        await page.locator('.gsl-card').nth(2).locator('[data-act="card-merge-up"]').click();
+        expect(await cardNames(page)).toEqual([BENCH]);
+        await expect(page.locator('.gsl-card').nth(1).locator('.gsl-set')).toHaveCount(6);
+
+        // The merged name can then be set once for the whole lift.
+        const name = page.locator('.gsl-card').nth(1).locator('.gsl-name');
+        await name.fill('Overhead Press');
+        await name.dispatchEvent('change');
+        expect(await cardNames(page)).toEqual(['Overhead Press']);
+
+        await page.locator('#gslSave').click();
+        await expect(page.locator('#garminListView')).toBeVisible();
+        const sets = calls.find(c => c[0] === 'log-sets')[1].items.filter(i => i.type === 'set');
+        expect(sets.map(i => i.exercise_name)).toEqual(Array(6).fill('Overhead Press'));
+        expect(sets.find(i => i.id === 'set-4').no_remember).toBe(true);     // the push-up guess isn't remembered
+    });
+
     test('unsaved edits survive leaving and coming back; reset returns to the watch data', async ({ page }) => {
         await openSetLog(page);
         await page.locator('[data-set="set-0"] .gsl-reps').fill('10');
