@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History as a notebook page - mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Static design mockup. Not wired to data. See docs/proposals/history-notebook.md */
+  :root {
+    --paper: #faf7f2;
+    --ink: #2b2a28;
+    --ink-soft: #6f6a63;
+    --ink-faint: #a8a299;
+    --rule: #e6dfd3;
+    --accent: #c4764e;
+    --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+    --sans: "Public Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+  .page { max-width: 1040px; margin: 0 auto; padding: 40px 32px 96px; display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 56px; }
+
+  /* Top of page */
+  .top { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--ink); padding-bottom: 10px; }
+  .top h1 { font-family: var(--serif); font-weight: 500; font-size: 30px; margin: 0; letter-spacing: -0.01em; }
+  .top nav { display: flex; gap: 18px; font-size: 13px; color: var(--ink-soft); }
+  .top nav a { color: inherit; text-decoration: none; }
+  .top nav a.on { color: var(--ink); border-bottom: 1px solid var(--ink); }
+
+  /* Week */
+  .week + .week { margin-top: 44px; }
+  .week-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .week-head h2 { font-family: var(--serif); font-weight: 500; font-size: 20px; margin: 0; }
+  .week-head h2 span { color: var(--ink-faint); font-size: 15px; margin-left: 8px; }
+  .week-head p { margin: 0; font-size: 12.5px; color: var(--ink-soft); white-space: nowrap; }
+
+  /* Entry: date in the margin, the workout on the lines */
+  .entry { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0 16px; padding: 16px 0 14px; border-top: 1px solid var(--rule); }
+  .date { text-align: right; padding-top: 2px; }
+  .date b { display: block; font-family: var(--serif); font-weight: 500; font-size: 24px; line-height: 1; }
+  .date small { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-soft); }
+  .entry h3 { font-family: var(--serif); font-weight: 600; font-size: 18px; margin: 0 0 6px; display: flex; align-items: baseline; gap: 10px; }
+  .entry h3 small { font-family: var(--sans); font-weight: 400; font-size: 12.5px; color: var(--ink-faint); }
+  .entry h3 .more { margin-left: auto; color: var(--ink-faint); font-family: var(--sans); font-weight: 400; letter-spacing: 2px; }
+
+  /* A lift is one ruled line: name ..... weight x reps   margin mark */
+  .lift { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+  .lift .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lift .dots { flex: 1 1 12px; min-width: 12px; border-bottom: 1px dotted var(--ink-faint); transform: translateY(-4px); }
+  .lift .nums { font-family: var(--mono); font-size: 13.5px; white-space: nowrap; }
+  .lift .nums i { font-style: normal; color: var(--ink-faint); }
+  .lift .mark { flex: 0 0 52px; font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+  .lift.skipped .name, .lift.skipped .nums { color: var(--ink-faint); text-decoration: line-through; }
+  .lift.open .name { border-bottom: 1px solid var(--ink); }
+
+  /* The serious data, one tap behind a lift. Numbers, not a chart. */
+  .ledger { margin: 6px 60px 10px 0; padding: 10px 12px; background: #f3eee5; border-left: 2px solid var(--accent); font-family: var(--mono); font-size: 12.5px; }
+  .ledger table { border-collapse: collapse; width: 100%; }
+  .ledger td { padding: 1px 0; white-space: nowrap; }
+  .ledger td:first-child { color: var(--ink-soft); width: 72px; }
+  .ledger td:last-child { text-align: right; color: var(--ink-soft); }
+  .ledger .foot { margin-top: 6px; font-family: var(--sans); font-size: 11.5px; color: var(--ink-soft); display: flex; justify-content: space-between; }
+  .ledger .foot a { color: var(--accent); text-decoration: none; }
+
+  .note { font-family: var(--serif); font-style: italic; font-size: 15.5px; color: var(--ink-soft); margin: 8px 60px 0 0; }
+  .oneline { font-family: var(--mono); font-size: 13.5px; color: var(--ink); }
+  .oneline i { font-style: normal; color: var(--ink-faint); }
+
+  /* Margin column */
+  aside { font-size: 13px; padding-top: 4px; }
+  aside h4 { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-soft); font-weight: 500; margin: 0 0 8px; }
+  aside section + section { margin-top: 32px; }
+  .month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px 0; font-family: var(--mono); font-size: 11.5px; text-align: center; color: var(--ink-faint); }
+  .month .did { color: var(--ink); font-weight: 500; position: relative; }
+  .month .did::after { content: ""; position: absolute; left: 50%; bottom: -2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+  .month .today { outline: 1px solid var(--ink); border-radius: 3px; color: var(--ink); }
+  .bests { list-style: none; margin: 0; padding: 0; }
+  .bests li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--rule); }
+  .bests span:last-child { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+  .bests small { display: block; color: var(--ink-faint); font-size: 11px; }
+  .find { width: 100%; border: 0; border-bottom: 1px solid var(--ink-faint); background: none; padding: 4px 0; font: inherit; color: var(--ink); }
+
+  @media (max-width: 760px) {
+    .page { display: block; padding: 20px 16px 96px; }
+    .top h1 { font-size: 24px; }
+    aside { display: none; }
+    .entry { grid-template-columns: 40px minmax(0, 1fr); gap: 0 12px; }
+    .date b { font-size: 20px; }
+    .lift .mark { flex-basis: 34px; font-size: 11px; }
+    .ledger, .note { margin-right: 0; }
+    .week-head { display: block; }
+    .strip { display: flex; gap: 6px; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); margin: 12px 0 20px; justify-content: space-between; }
+    .strip b { color: var(--ink); font-weight: 500; border-bottom: 2px solid var(--accent); }
+  }
+  @media (min-width: 761px) { .strip { display: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1>History</h1>
+    <nav><a class="on" href="#">Log</a><a href="#">By exercise</a><a href="#">Garmin</a></nav>
+  </header>
+
+  <main>
+    <!-- Mobile only: the month as one line of days -->
+    <div class="strip"><span>22</span><b>23</b><span>24</span><b>25</b><span>26</span><b>27</b><span>28</span><span>29</span><b>30</b><span>1</span><b>2</b><span>3</span><b>4</b><span>5</span></div>
+
+    <section class="week">
+      <div class="week-head">
+        <h2>This week <span>Nov 29 – Dec 5</span></h2>
+        <p>3 lifts, 1 row · 3h 01m</p>
+      </div>
+
+      <article class="entry">
+        <div class="date"><b>4</b><small>Fri</small></div>
+        <div>
+          <h3>Leg Day <small>44 min</small><span class="more">···</span></h3>
+          <div class="lift open"><span class="name">Squat</span><span class="dots"></span><span class="nums">275 <i>×</i> 8, 7, 6, 6</span><span class="mark">PR +20</span></div>
+          <div class="ledger">
+            <table>
+              <tr><td>Dec 4</td><td>275 × 8, 7, 6, 6</td><td>+20</td></tr>
+              <tr><td>Nov 27</td><td>255 × 8, 8, 8, 7</td><td></td></tr>
+              <tr><td>Nov 20</td><td>255 × 8, 7, 6, 6</td><td>+10</td></tr>
+              <tr><td>Nov 13</td><td>245 × 8, 8, 8, 8</td><td></td></tr>
+              <tr><td>Nov 6</td><td>245 × 8, 8, 7, 6</td><td>+5</td></tr>
+            </table>
+            <div class="foot"><span>Best 275 · 14 sessions since Aug</span><a href="#">All squat entries</a></div>
+          </div>
+          <div class="lift"><span class="name">Romanian Deadlift</span><span class="dots"></span><span class="nums">215 <i>×</i> 10, 10, 9</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Leg Press</span><span class="dots"></span><span class="nums">300 <i>×</i> 12, 12, 10</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Leg Extension</span><span class="dots"></span><span class="nums">115 <i>×</i> 15, 15, 15</span><span class="mark">go up</span></div>
+          <div class="lift"><span class="name">Seated Leg Curl</span><span class="dots"></span><span class="nums">105 <i>×</i> 12, 11, 10</span><span class="mark"></span></div>
+          <p class="note">Felt strong today, good energy throughout.</p>
+        </div>
+      </article>
+
+      <article class="entry">
+        <div class="date"><b>2</b><small>Wed</small></div>
+        <div>
+          <h3>Pull Day <small>61 min</small><span class="more">···</span></h3>
+          <div class="lift"><span class="name">Deadlift</span><span class="dots"></span><span class="nums">315 <i>×</i> 5, 5, 5</span><span class="mark">PR +10</span></div>
+          <div class="lift"><span class="name">Bent Over Row</span><span class="dots"></span><span class="nums">185 <i>×</i> 8, 8, 8, 7</span><span class="mark">+5</span></div>
+          <div class="lift"><span class="name">Lat Pulldown</span><span class="dots"></span><span class="nums">140 <i>×</i> 12, 11, 10</span><span class="mark"></span></div>
+          <div class="lift skipped"><span class="name">Face Pull</span><span class="dots"></span><span class="nums">skipped</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Barbell Curl</span><span class="dots"></span><span class="nums">75 <i>×</i> 12, 10, 9</span><span class="mark"></span></div>
+        </div>
+      </article>
+
+      <article class="entry">
+        <div class="date"><b>30</b><small>Mon</small></div>
+        <div>
+          <h3>Push Day <small>64 min</small><span class="more">···</span></h3>
+          <div class="lift"><span class="name">Bench Press</span><span class="dots"></span><span class="nums">185 <i>×</i> 6, 6, 5, 5</span><span class="mark">PR +5</span></div>
+          <div class="lift"><span class="name">Seated Shoulder Press</span><span class="dots"></span><span class="nums">60 <i>×</i> 10, 9, 8</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Incline Dumbbell Press</span><span class="dots"></span><span class="nums">65 <i>×</i> 10, 10, 8</span><span class="mark">−5</span></div>
+          <div class="lift"><span class="name">Triceps Pushdown</span><span class="dots"></span><span class="nums">70 <i>×</i> 15, 13, 12</span><span class="mark"></span></div>
+          <p class="note">Shoulder a little cranky on incline, backed off.</p>
+        </div>
+      </article>
+
+      <article class="entry">
+        <div class="date"><b></b><small></small></div>
+        <div>
+          <h3>Rowing Intervals <small>12 min</small><span class="more">···</span></h3>
+          <div class="oneline">2000 m <i>·</i> 159 bpm</div>
+        </div>
+      </article>
+    </section>
+
+    <section class="week">
+      <div class="week-head">
+        <h2>Last week <span>Nov 22 – 28</span></h2>
+        <p>3 lifts, 1 walk · 2h 53m</p>
+      </div>
+      <article class="entry">
+        <div class="date"><b>27</b><small>Fri</small></div>
+        <div>
+          <h3>Leg Day <small>59 min</small><span class="more">···</span></h3>
+          <div class="lift"><span class="name">Squat</span><span class="dots"></span><span class="nums">255 <i>×</i> 8, 8, 8, 7</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Romanian Deadlift</span><span class="dots"></span><span class="nums">215 <i>×</i> 10, 9, 8</span><span class="mark">+10</span></div>
+          <div class="lift"><span class="name">Leg Press</span><span class="dots"></span><span class="nums">300 <i>×</i> 12, 11, 10</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Leg Extension</span><span class="dots"></span><span class="nums">115 <i>×</i> 14, 13, 12</span><span class="mark"></span></div>
+          <div class="lift"><span class="name">Seated Leg Curl</span><span class="dots"></span><span class="nums">105 <i>×</i> 12, 10, 10</span><span class="mark"></span></div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <aside>
+    <section>
+      <input class="find" placeholder="Find a lift or a note" aria-label="Find a lift or a note">
+    </section>
+    <section>
+      <h4>December</h4>
+      <div class="month">
+        <span></span><span></span><span>1</span><span class="did">2</span><span>3</span><span class="did">4</span><span class="today">5</span>
+        <span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span>
+        <span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span>
+        <span>20</span><span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span>
+        <span>27</span><span>28</span><span>29</span><span>30</span><span>31</span>
+      </div>
+    </section>
+    <section>
+      <h4>Bests</h4>
+      <ul class="bests">
+        <li><span>Squat<small>Dec 4</small></span><span>275</span></li>
+        <li><span>Deadlift<small>Dec 2</small></span><span>315</span></li>
+        <li><span>Bench Press<small>Nov 30</small></span><span>185</span></li>
+        <li><span>Bent Over Row<small>Dec 2</small></span><span>185</span></li>
+        <li><span>Shoulder Press<small>Nov 16</small></span><span>135</span></li>
+      </ul>
+    </section>
+  </aside>
+</div>
+</body>
+</html>
