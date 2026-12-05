@@ -109,6 +109,7 @@
   color: var(--nb-ink);
 }
 .nb-title small {
+  white-space: nowrap;
   font-family: var(--bs-body-font-family);
   font-weight: 400;
   font-size: 0.8rem;
@@ -261,22 +262,47 @@
   .nb-date b {
     font-size: 1.25rem;
   }
-  /* Names wrap instead of truncating: "Dumbbell Incline Bench Press" must stay readable */
+  /* Name on its own line, numbers underneath: neither has to squeeze the other */
+  .nb-lift {
+    flex-wrap: wrap;
+    column-gap: 0.5rem;
+    row-gap: 0;
+    padding: 0.3rem 0;
+  }
   .nb-lift-name {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    order: 1;
     white-space: normal;
     overflow: visible;
-    line-height: 1.25;
+    line-height: 1.3;
+  }
+  .nb-mark {
+    flex: 0 0 auto;
+    order: 2;
+  }
+  .nb-nums {
+    flex: 0 0 100%;
+    order: 3;
+    white-space: normal;
   }
   .nb-dots {
     display: none;
   }
-  /* Units are implied on a phone; the space goes to the exercise name */
-  .nb-lift .nb-unit {
-    display: none;
+  .nb-lift-aside {
+    padding-left: 0;
   }
-  .nb-mark {
-    flex-basis: 2.9rem;
+  .nb-title {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-right: 2rem;
+  }
+  .nb-body {
+    position: relative;
+  }
+  .nb-menu {
+    position: absolute;
+    top: -0.1rem;
+    right: 0;
   }
   .nb-week-head {
     row-gap: 0;

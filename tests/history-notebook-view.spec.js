@@ -95,6 +95,13 @@ test.describe('History notebook view', () => {
     await expect(squat.locator('.nb-nums')).toContainText('8, 7, 6');
     await expect(squat.locator('.nb-mark')).toHaveText('PR +10');
 
+    // On a phone the numbers sit on their own line under the exercise name
+    if (page.viewportSize().width < 768) {
+      const nameBox = await squat.locator('.nb-lift-name').boundingBox();
+      const numsBox = await squat.locator('.nb-nums').boundingBox();
+      expect(numsBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
+    }
+
     // Unchanged lift gets no mark; skipped lift is struck through with its reason
     await expect(entry.locator('.nb-lift').nth(1).locator('.nb-mark')).toHaveText('');
     await expect(entry.locator('.nb-lift.nb-skipped .nb-nums')).toHaveText('skipped');

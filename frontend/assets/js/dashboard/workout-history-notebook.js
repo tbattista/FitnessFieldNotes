@@ -152,23 +152,31 @@
   }
 
   /**
-   * Walk every loaded session oldest-first and note where a lift first beat
-   * its previous best. Returns a Set of "sessionId|exercise name".
+   * Walk every loaded session oldest-first and work out, per lift, whether it
+   * is the first time it appears, how the weight moved since the time before,
+   * and whether it beat the previous best. Keyed by "sessionId|exercise name".
    */
   function findBests(allSessions) {
     const best = {};
-    const marks = new Set();
+    const last = {};
+    const marks = new Map();
     const ordered = allSessions
       .filter(s => s._sessionType !== 'cardio')
       .slice()
       .sort((a, b) => sessionDate(a) - sessionDate(b));
     for (const s of ordered) {
       for (const ex of s.exercises_performed || []) {
-        const w = ex.is_skipped ? null : num(ex.weight);
-        if (w === null) continue;
+        if (ex.is_skipped) continue;
         const key = ex.exercise_name;
-        if (key in best && w > best[key]) marks.add(`${s.id}|${key}`);
-        if (!(key in best) || w > best[key]) best[key] = w;
+        const w = num(ex.weight);
+        const info = { first: !(key in last), pr: false, delta: null };
+        if (w !== null) {
+          if (key in best && w > best[key]) info.pr = true;
+          if (last[key] != null) info.delta = w - last[key];
+          if (!(key in best) || w > best[key]) best[key] = w;
+        }
+        last[key] = w;
+        marks.set(`${s.id}|${key}`, info);
       }
     }
     return marks;
@@ -177,12 +185,15 @@
   /** Margin mark for a lift. Empty unless something is worth noticing. */
   function liftMark(ex, session, bests) {
     if (ex.is_skipped) return '';
+    const info = bests.get(`${session.id}|${ex.exercise_name}`) || {};
     const parts = [];
-    if (bests.has(`${session.id}|${ex.exercise_name}`)) parts.push('PR');
+    if (info.pr) parts.push('PR');
 
-    const change = ex.weight_change === null || ex.weight_change === undefined ? null : num(ex.weight_change);
+    // Prefer the change recorded with the session; fall back to the loaded history
+    const recorded = ex.weight_change === null || ex.weight_change === undefined ? null : num(ex.weight_change);
+    const change = recorded !== null ? recorded : info.delta;
     if (change) parts.push(`${change > 0 ? '+' : '−'}${trimNum(Math.abs(change))}`);
-    else if (change === null && !ex.previous_weight && num(ex.weight) !== null) parts.push('new');
+    else if (info.first && !ex.previous_weight && !info.pr) parts.push('new');
 
     if (!parts.length && ex.next_weight_direction === 'up') parts.push('go up');
     if (!parts.length && ex.next_weight_direction === 'down') parts.push('go down');
