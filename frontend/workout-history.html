@@ -58,6 +58,11 @@
     <link rel="stylesheet" href="/static/assets/css/components/workout-history-exercise-tab.css" />
     <link rel="stylesheet" href="/static/assets/css/components/workout-history-pr.css" />
 
+    <link rel="stylesheet" href="/static/assets/css/components/workout-history-notebook.css?v=20261205" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+      rel="stylesheet" />
+
     <!-- Calendar View CSS -->
     <link rel="stylesheet" href="/static/assets/css/components/calendar-view.css" />
 
@@ -170,12 +175,18 @@
                   <div class="mb-3 d-flex align-items-start justify-content-between gap-2">
                     <div>
                       <h5 class="mb-1"><i class="bx bx-history me-1"></i>History</h5>
-                      <p class="text-muted small mb-0">View your past sessions and track progress</p>
+                      <p class="text-muted small mb-0 history-page-subtitle">View your past sessions and track progress</p>
                     </div>
-                    <a href="/garmin.html" class="btn btn-sm btn-outline-primary flex-shrink-0 garmin-page-btn"
-                       title="Review and import Garmin activities">
-                      <i class="bx bx-stopwatch me-1"></i>Garmin
-                    </a>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                      <div class="btn-group history-view-toggle" role="group" aria-label="History layout">
+                        <button type="button" class="btn btn-outline-secondary" data-history-view="classic" aria-pressed="true">Classic</button>
+                        <button type="button" class="btn btn-outline-secondary" data-history-view="notebook" aria-pressed="false">Notebook <span class="badge bg-label-primary ms-1">New</span></button>
+                      </div>
+                      <a href="/garmin.html" class="btn btn-sm btn-outline-primary garmin-page-btn"
+                         title="Review and import Garmin activities">
+                        <i class="bx bx-stopwatch me-1"></i>Garmin
+                      </a>
+                    </div>
                   </div>
                   <div class="alert alert-info d-flex align-items-center justify-content-between gap-2 py-2 d-none"
                        data-garmin-pending-banner role="status">
@@ -305,12 +316,18 @@
                   <div class="mb-3 d-flex align-items-start justify-content-between gap-2">
                     <div>
                       <h5 class="mb-1"><i class="bx bx-history me-1"></i>History</h5>
-                      <p class="text-muted small mb-0">View your past sessions and track progress</p>
+                      <p class="text-muted small mb-0 history-page-subtitle">View your past sessions and track progress</p>
                     </div>
-                    <a href="/garmin.html" class="btn btn-sm btn-outline-primary flex-shrink-0 garmin-page-btn"
-                       title="Review and import Garmin activities">
-                      <i class="bx bx-stopwatch me-1"></i>Garmin
-                    </a>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                      <div class="btn-group history-view-toggle" role="group" aria-label="History layout">
+                        <button type="button" class="btn btn-outline-secondary" data-history-view="classic" aria-pressed="true">Classic</button>
+                        <button type="button" class="btn btn-outline-secondary" data-history-view="notebook" aria-pressed="false">Notebook <span class="badge bg-label-primary ms-1">New</span></button>
+                      </div>
+                      <a href="/garmin.html" class="btn btn-sm btn-outline-primary garmin-page-btn"
+                         title="Review and import Garmin activities">
+                        <i class="bx bx-stopwatch me-1"></i>Garmin
+                      </a>
+                    </div>
                   </div>
                   <div class="alert alert-info d-flex align-items-center justify-content-between gap-2 py-2 d-none"
                        data-garmin-pending-banner role="status">
@@ -566,6 +583,9 @@
 
     <!-- Desktop History Adapter (must load after all workout-history modules) -->
     <script src="/static/assets/js/pages/desktop-history-adapter.js?v=20261121"></script>
+
+    <!-- Notebook view (opt-in; wraps renderSessionHistory, so it loads last) -->
+    <script src="/static/assets/js/dashboard/workout-history-notebook.js?v=20261205"></script>
 
     <!-- Initialize -->
     <script>
