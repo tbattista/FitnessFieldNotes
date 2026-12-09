@@ -1,0 +1,427 @@
+/* Cardio charts (cardio-charts.js): route, pace and heart-rate lines, splits, zones, weekly distance.
+   Ink and paper from the page, one accent. Faster and harder are darker (lighter in dark mode). */
+
+.cc,
+.cc-thumb {
+  --cc-ink: var(--nb-ink, var(--bs-heading-color, #2b2a28));
+  --cc-soft: var(--nb-soft, var(--bs-secondary-color, #6f6a63));
+  --cc-rule: var(--nb-rule, var(--bs-border-color, #e7e7e4));
+  --cc-accent: var(--nb-accent, var(--bs-primary, #c4764e));
+  --cc-surface: var(--bs-card-bg, #fff);
+  --cc-mono: var(--nb-mono, "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace);
+  /* One hue, five steps: slow or easy to fast or hard */
+  --cc-0: #ead2c2;
+  --cc-1: #dcab8c;
+  --cc-2: #c4764e;
+  --cc-3: #99522f;
+  --cc-4: #63301a;
+}
+[data-bs-theme="dark"] .cc,
+[data-bs-theme="dark"] .cc-thumb {
+  --cc-0: #6b3a22;
+  --cc-1: #97542f;
+  --cc-2: #c4764e;
+  --cc-3: #dfa582;
+  --cc-4: #f3d9c8;
+}
+
+.cc {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem 2rem;
+  margin: 0;
+  color: var(--cc-ink);
+  font-size: 0.8rem;
+}
+.cc-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.cc-fig {
+  margin: 0;
+}
+.cc svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.cc figcaption,
+.cc-strip-head b {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cc-soft);
+}
+.cc figcaption {
+  margin-bottom: 0.3rem;
+}
+.cc figcaption small {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.cc .cc-b0 { --cc-step: var(--cc-0); }
+.cc .cc-b1 { --cc-step: var(--cc-1); }
+.cc .cc-b2 { --cc-step: var(--cc-2); }
+.cc .cc-b3 { --cc-step: var(--cc-3); }
+.cc .cc-b4 { --cc-step: var(--cc-4); }
+
+/* ---------- Route ---------- */
+.cc-route svg {
+  max-height: 16rem;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.cc-seg {
+  fill: none;
+  stroke: var(--cc-step);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cc-start {
+  fill: var(--cc-surface);
+  stroke: var(--cc-ink);
+  stroke-width: 2;
+}
+.cc-end {
+  fill: var(--cc-ink);
+  stroke: var(--cc-surface);
+  stroke-width: 2;
+}
+.cc-here {
+  fill: var(--cc-surface);
+  stroke: var(--cc-ink);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+.cc-scale {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 0.4rem;
+  font-family: var(--cc-mono);
+  font-size: 0.7rem;
+  color: var(--cc-soft);
+}
+.cc-scale i {
+  width: 1.1rem;
+  height: 0.3rem;
+  border-radius: 1px;
+  background: var(--cc-step);
+}
+.cc-scale span:first-child { margin-right: 0.3rem; }
+.cc-scale span:last-child { margin-left: 0.3rem; }
+
+/* ---------- Lines over time ---------- */
+.cc-timeline {
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.cc-strip + .cc-strip {
+  margin-top: 0.5rem;
+}
+.cc-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.15rem;
+}
+.cc-strip-head span {
+  font-family: var(--cc-mono);
+  font-size: 0.72rem;
+  color: var(--cc-soft);
+  white-space: nowrap;
+}
+.cc-strip svg {
+  height: 2.9rem;
+  border-bottom: 1px solid var(--cc-rule);
+}
+.cc-strip-alt svg {
+  height: 2.1rem;
+}
+.cc-line {
+  fill: none;
+  stroke: var(--cc-ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.cc-strip-hr .cc-line {
+  stroke: var(--cc-accent);
+}
+.cc-strip-alt .cc-line {
+  stroke: var(--cc-soft);
+  stroke-width: 1;
+}
+.cc-area {
+  fill: color-mix(in srgb, var(--cc-soft) 16%, transparent);
+  stroke: none;
+}
+.cc-cross {
+  stroke: var(--cc-soft);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+/* The marker and the crosshair show only while pointing at a chart */
+.cc-here,
+.cc-cross {
+  visibility: hidden;
+}
+.cc-pointing .cc-here,
+.cc-pointing .cc-cross {
+  visibility: visible;
+}
+.cc-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.2rem;
+  font-family: var(--cc-mono);
+  font-size: 0.68rem;
+  color: var(--cc-soft);
+}
+.cc-readout {
+  margin: 0;
+  min-height: 1.2rem;
+  font-size: 0.72rem;
+  color: var(--cc-soft);
+}
+.cc-readout.cc-live {
+  font-family: var(--cc-mono);
+  color: var(--cc-ink);
+}
+
+/* ---------- Splits ---------- */
+.cc-splits table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--cc-mono);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.cc-splits th {
+  font-weight: 400;
+  font-size: 0.68rem;
+  color: var(--cc-soft);
+  text-align: right;
+  padding: 0 0.5rem 0.2rem 0;
+}
+.cc-splits td {
+  padding: 0.14rem 0.5rem 0.14rem 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.cc-splits .cc-n {
+  text-align: left;
+  color: var(--cc-soft);
+  width: 1.4rem;
+}
+.cc-splits .cc-pace {
+  font-weight: 600;
+}
+.cc-barcell {
+  width: 40%;
+  min-width: 3rem;
+}
+.cc-bar {
+  display: block;
+  height: 0.5rem;
+  border-radius: 0 3px 3px 0;
+  background: var(--cc-soft);
+  opacity: 0.55;
+}
+.cc-best .cc-bar {
+  background: var(--cc-accent);
+  opacity: 1;
+}
+.cc-rest td {
+  color: var(--cc-soft);
+}
+.cc-rest .cc-pace {
+  font-weight: 400;
+}
+.cc-rest .cc-bar {
+  opacity: 0.25;
+}
+.cc-splits .cc-tag {
+  font-family: inherit;
+  font-size: 0.68rem;
+  text-align: left;
+  color: var(--cc-accent);
+  padding-right: 0;
+}
+.cc-rest .cc-tag {
+  color: var(--cc-soft);
+}
+
+/* ---------- Heart-rate zones ---------- */
+.cc-zonebar {
+  display: flex;
+  gap: 2px;
+  height: 0.85rem;
+}
+.cc-zonebar span {
+  flex: 1 1 0;
+  min-width: 3px;
+  background: var(--cc-step);
+}
+.cc-zonebar span:first-child { border-radius: 3px 0 0 3px; }
+.cc-zonebar span:last-child { border-radius: 0 3px 3px 0; }
+.cc-zonekey {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  font-family: var(--cc-mono);
+  font-size: 0.72rem;
+}
+.cc-zonekey li {
+  white-space: nowrap;
+}
+.cc-zonekey li.cc-none {
+  color: var(--cc-soft);
+}
+.cc-zonekey i {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.3rem;
+  border-radius: 2px;
+  background: var(--cc-step);
+}
+.cc-zonekey b {
+  font-weight: 600;
+}
+.cc-zonekey small {
+  display: block;
+  padding-left: 0.85rem;
+  font-size: 0.64rem;
+  color: var(--cc-soft);
+}
+
+/* ---------- Route sketch ---------- */
+.cc-thumb {
+  width: 2.6rem;
+  height: 2.6rem;
+  flex: 0 0 2.6rem;
+}
+.cc-thumb polyline {
+  fill: none;
+  stroke: var(--cc-ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cc-thumb circle {
+  fill: var(--cc-accent);
+}
+
+/* ---------- Weekly running ---------- */
+.cc-weeks {
+  display: block;
+  max-width: 26rem;
+  margin: 0 0 1.25rem;
+}
+.cc-weeks .cc-strip-head + svg {
+  margin-top: 0.3rem;
+}
+.cc-weeks > svg:first-of-type {
+  border-bottom: 1px solid var(--cc-rule);
+}
+.cc-hit {
+  fill: transparent;
+}
+.cc-wbar {
+  fill: var(--cc-soft);
+  opacity: 0.55;
+}
+.cc-wbar.cc-now {
+  fill: var(--cc-accent);
+  opacity: 1;
+}
+.cc-wnone {
+  stroke: var(--cc-rule);
+  stroke-width: 2;
+}
+.cc-wval {
+  font-family: var(--cc-mono);
+  font-size: 9px;
+  fill: var(--cc-ink);
+  text-anchor: middle;
+}
+.cc-weeks .cc-strip-head {
+  margin-top: 0.6rem;
+}
+.cc-weeks .cc-strip-head:first-child {
+  margin-top: 0;
+}
+.cc-wpace {
+  height: 1.7rem;
+}
+.cc-wpace circle {
+  fill: var(--cc-surface);
+  stroke: var(--cc-ink);
+  stroke-width: 1.5;
+}
+.cc-wpace .cc-line {
+  stroke-width: 1.5;
+  vector-effect: none;
+}
+
+/* ---------- Where the charts sit ---------- */
+.cc-panel {
+  margin-top: 0.75rem;
+}
+.cc-wait {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color, #6f6a63);
+}
+
+/* Notebook: the route sketch beside the entry's line, and the button that opens the charts */
+.nb-cardio {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.nb-cardio .nb-oneline {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nb-cardio-more {
+  border: 0;
+  padding: 0;
+  margin-top: 0.3rem;
+  background: none;
+  font-size: 0.75rem;
+  color: var(--nb-soft, var(--bs-secondary-color));
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.nb-cardio-more:hover,
+.nb-cardio-more[aria-expanded="true"] {
+  color: var(--nb-accent, var(--bs-primary));
+}
+.nb-cardio-more:focus-visible {
+  outline: 2px solid var(--nb-accent, var(--bs-primary));
+  outline-offset: 2px;
+}
+
+/* Garmin page: sketch at the end of a row, charts above the import choices */
+.garmin-row .cc-thumb {
+  margin-left: auto;
+}
+.garmin-review-charts {
+  margin-bottom: 1.25rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--bs-border-color);
+}

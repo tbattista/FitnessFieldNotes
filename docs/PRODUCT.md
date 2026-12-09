@@ -64,3 +64,4 @@ Technical detail lives in `CLAUDE.md` and `README.md`.
 | Date | Decision |
 |------|----------|
 | 2026-12-05 | Document started. Direction set: notebook, not dashboard. History page is the first page to be reworked against it (see `docs/proposals/history-notebook.md`). |
+| 2026-12-09 | Cardio from a watch gets charts, where numbers cannot say the same thing: the route coloured by pace, pace and heart rate over time, splits, heart-rate zones. They sit one tap behind the run's entry; only a small route sketch shows on the page. Weekly running distance and pace sit above the log as one small strip. |

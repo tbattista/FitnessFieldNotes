@@ -47,6 +47,7 @@ class FirestoreCardioOps:
                 source=getattr(session_request, 'source', 'manual') or 'manual',
                 external_id=getattr(session_request, 'external_id', None),
                 import_meta=getattr(session_request, 'import_meta', None),
+                charts=getattr(session_request, 'charts', None),
                 status="completed"
             )
 

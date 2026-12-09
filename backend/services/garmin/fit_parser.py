@@ -3,7 +3,8 @@ Read a Garmin activity FIT file (or the ZIP Garmin Connect wraps it in) into a
 ParsedGarminActivity.
 
 Strength sessions become ordered exercises with their active sets; cardio
-sessions keep the session summary (duration, distance, heart rate, calories).
+sessions keep the session summary (duration, distance, heart rate, calories)
+and the data for their charts (route, laps, heart-rate zones: cardio_charts.py).
 
 Exercise names come from fitdecode's bundled FIT profile at runtime.
 """
@@ -17,6 +18,7 @@ import fitdecode
 from fitdecode.profile import FIELD_TYPES
 
 from ...models.garmin import ParsedGarminActivity, ParsedGarminExercise, ParsedGarminSet
+from .cardio_charts import build_charts
 
 MAX_FIT_BYTES = 10 * 1024 * 1024
 
@@ -152,17 +154,25 @@ def extract_fit_bytes(blob: bytes) -> bytes:
 
 
 def _read_messages(fit: bytes) -> Dict[str, List[Dict[str, Any]]]:
-    wanted = {"file_id", "session", "set", "record"}
+    wanted = {"file_id", "session", "set", "record", "lap", "time_in_zone", "zones_target", "user_profile"}
     out: Dict[str, List[Dict[str, Any]]] = {k: [] for k in wanted}
     try:
         with fitdecode.FitReader(io.BytesIO(fit), check_crc=fitdecode.CrcCheck.WARN) as reader:
             for frame in reader:
                 if isinstance(frame, fitdecode.FitDataMessage) and frame.name in wanted:
                     if frame.name == "record":
-                        # Only heart rate over time is needed from the per-second samples.
-                        ts, hr = frame.get_value("timestamp", fallback=None), frame.get_value("heart_rate", fallback=None)
-                        if ts is not None and hr:
-                            out["record"].append({"timestamp": ts, "heart_rate": hr})
+                        # Per-second samples: keep only what heart-rate windows and the cardio charts read.
+                        get = lambda *names: next(  # noqa: E731
+                            (v for v in (frame.get_value(n, fallback=None) for n in names) if v is not None), None)
+                        ts = get("timestamp")
+                        if ts is not None:
+                            out["record"].append({
+                                "timestamp": _aware(ts), "heart_rate": get("heart_rate"),
+                                "lat": get("position_lat"), "lon": get("position_long"),
+                                "speed": get("enhanced_speed", "speed"),
+                                "altitude": get("enhanced_altitude", "altitude"),
+                                "cadence": get("cadence"), "distance": get("distance"),
+                            })
                         continue
                     out[frame.name].append({f.name: f.value for f in frame.fields})
     except fitdecode.FitError as e:
@@ -180,7 +190,7 @@ class _HeartRate:
     """Heart-rate samples, for averaging over a time window."""
 
     def __init__(self, records: List[Dict[str, Any]]):
-        self.samples = sorted((_aware(r["timestamp"]), int(r["heart_rate"])) for r in records)
+        self.samples = sorted((_aware(r["timestamp"]), int(r["heart_rate"])) for r in records if r.get("heart_rate"))
 
     def window(self, start: Optional[datetime], seconds: Optional[float]):
         if not self.samples or start is None or not seconds:
@@ -328,5 +338,6 @@ def parse_activity(blob: bytes) -> ParsedGarminActivity:
         distance_m=round(float(distance), 1) if isinstance(distance, (int, float)) and distance > 0 else None,
         total_ascent_m=session.get("total_ascent"),
         laps=session.get("num_laps"),
+        charts=build_charts(msgs, sport),
         **common,
     )

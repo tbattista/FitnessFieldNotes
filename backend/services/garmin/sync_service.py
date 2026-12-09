@@ -256,7 +256,8 @@ def _item(doc_id: str, d: Dict[str, Any]) -> GarminActivityItem:
         duration_minutes=d.get("duration_minutes"), calories=d.get("calories"),
         avg_heart_rate=d.get("avg_heart_rate"), distance_m=d.get("distance_m"), summary=d.get("summary") or "",
         detail=d.get("detail") or "", action=d.get("action"), session_id=d.get("session_id"),
-        session_type=d.get("session_type"), decided_at=to_utc(d.get("decided_at")))
+        session_type=d.get("session_type"), decided_at=to_utc(d.get("decided_at")),
+        thumb=((d.get("activity") or {}).get("charts") or {}).get("thumb"))
 
 
 def _upload_item(i: Dict[str, Any]) -> GarminActivityItem:
@@ -308,7 +309,9 @@ async def load_activity(user_id: str, activity_id: str) -> ParsedGarminActivity:
     d = snap.to_dict()
     cached = ParsedGarminActivity(**d["activity"]) if d.get("activity") else None
     # Files cached before per-set timelines existed are fetched once more to get every set.
-    if cached and (cached.timeline or not cached.exercises):
+    # Cardio files cached before charts existed are fetched once more too.
+    stale = cached and ((cached.exercises and not cached.timeline) or (cached.kind == "cardio" and cached.charts is None))
+    if cached and not stale:
         return cached
     conn = _load(user_id)
     if not conn:
@@ -336,6 +339,28 @@ async def load_activity(user_id: str, activity_id: str) -> ParsedGarminActivity:
         raise GarminImportError(f"Garmin's file for this activity couldn't be read: {e}")
     ref.update({"activity": activity.model_dump(mode="json")})
     return activity
+
+
+async def session_charts(user_id: str, session_id: str) -> Dict[str, Any]:
+    """Chart data for a cardio session. A session synced from Garmin before charts
+    existed gets them from the watch file the first time it is opened."""
+    ref = _user(user_id).collection("cardio_sessions").document(session_id)
+    snap = ref.get()
+    if not snap.exists:
+        raise GarminImportError("Session not found.", 404)
+    session = snap.to_dict() or {}
+    if session.get("charts") is not None:
+        return session["charts"]
+    if not str(session.get("external_id") or "").startswith("garmin:"):
+        return {}
+    records = list(_acts(user_id).where("session_id", "==", session_id).limit(1).stream())
+    if not records:
+        return {}   # imported from a file: the file is not kept
+    activity = await load_activity(user_id, records[0].id)
+    if activity.charts is None:
+        raise GarminImportError("Connect Garmin in Settings to load this activity's charts.", 404)
+    ref.update({"charts": activity.charts})
+    return activity.charts
 
 
 async def activity_preview(user_id: str, activity_id: str):

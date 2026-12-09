@@ -307,6 +307,26 @@
     return parts.join(' <i>·</i> ');
   }
 
+  /** A cardio entry: its line of numbers, a sketch of the route, and its charts one tap away. */
+  function cardioBody(session) {
+    const cc = window.cardioCharts;
+    const line = cardioLine(session);
+    const sketch = cc && session.charts ? cc.thumb(session.charts.thumb, 'Route') : '';
+    const charts = cc && (cc.hasCharts(session) || cc.mayHaveCharts(session));
+    if (!line && !charts) return '';
+    const names = [];
+    if (session.charts) {
+      if (session.charts.thumb) names.push('route');
+      if (session.charts.laps) names.push(session.charts.laps_source === 'distance' ? 'splits' : 'laps');
+      if (session.charts.zones || session.charts.has_samples) names.push('heart rate');
+    }
+    return `
+      <div class="nb-cardio">${line ? `<div class="nb-oneline">${line}</div>` : ''}${sketch}</div>
+      ${charts ? `<button type="button" class="nb-cardio-more" aria-expanded="false"
+                onclick="cardioCharts.toggle(this, '${session.id}')">${names.length ? names.join(', ') : 'charts from the watch'}</button>
+        <div class="cc-panel" hidden></div>` : ''}`;
+  }
+
   function renderEntry(session, showDate, bests) {
     const isCardio = session._sessionType === 'cardio';
     const date = sessionDate(session);
@@ -319,8 +339,7 @@
 
     let body;
     if (isCardio) {
-      const line = cardioLine(session);
-      body = line ? `<div class="nb-oneline">${line}</div>` : '';
+      body = cardioBody(session);
     } else {
       body = sortedExercises(session).map((ex, i) => renderLift(ex, i, session, bests)).join('');
     }
@@ -388,6 +407,8 @@
       const key = weekStart(sessionDate(s)).getTime();
       (byWeek[key] = byWeek[key] || []).push(s);
     });
+
+    if (state.isAllMode && window.cardioCharts) html += window.cardioCharts.weeks(all);
 
     const bests = findBests(all);
     let currentWeek = null;

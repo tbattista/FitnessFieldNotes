@@ -17,6 +17,7 @@ from ..models import (
 )
 from ..services.firestore_data_service import firestore_data_service
 from ..services.firebase_service import firebase_service
+from ..services.garmin.cardio_charts import without_samples
 from ..middleware.auth import get_current_user_optional, extract_user_id
 
 router = APIRouter(prefix="/api/v3/cardio-sessions", tags=["Cardio Sessions"])
@@ -98,6 +99,10 @@ async def list_cardio_sessions(
             activity_type=activity_type,
             limit=page_size
         )
+
+        # Lists carry the small chart data only; the per-sample data comes with a single session.
+        for s in sessions:
+            s.charts = without_samples(s.charts)
 
         total_count = len(sessions)
 

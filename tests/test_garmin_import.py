@@ -745,3 +745,79 @@ if __name__ == "__main__":
             print(f"FAIL {name}: {e}")
     print(f"\n{len(tests) - failed}/{len(tests)} passed")
     sys.exit(1 if failed else 0)
+
+
+# ── cardio charts ────────────────────────────────────────────────────────────
+
+def outdoor_run(seconds=1800, speed=3.0, **kw):
+    """A run heading north-east at a steady speed: one sample a second, GPS, heart rate rising."""
+    records = [dict(t=t, lat=40.0 + t * 0.00002, lon=-75.0 + t * 0.00001, speed=speed, distance=t * speed,
+                    altitude=30 + t / 100, heart_rate=120 + t // 60, cadence=85) for t in range(seconds + 1)]
+    return cardio_file(START, seconds, seconds * speed, sub_sport="generic", records=records, **kw)
+
+
+def test_parser_cardio_charts_from_the_watch():
+    laps = [dict(seconds=540, distance_m=1609.34, avg_hr=128, max_hr=135, cadence=84),
+            dict(seconds=520, distance_m=1609.34, avg_hr=140, max_hr=148, cadence=86),
+            dict(seconds=740, distance_m=2181.32, avg_hr=150, max_hr=158, cadence=85, intensity="rest")]
+    a = parse_activity(outdoor_run(laps=laps, zone_seconds=[10, 100, 400, 800, 400, 90, 0],
+                                   zone_bounds=[95, 114, 133, 152, 171, 190]))
+    c = a.charts
+    assert c["laps_source"] == "watch" and [lap["n"] for lap in c["laps"]] == [1, 2, 3]
+    first = c["laps"][0]
+    assert (first["distance_m"], first["time_s"], first["avg_hr"], first["max_hr"]) == (1609.3, 540, 128, 135)
+    assert first["cadence"] == 168 and abs(first["speed"] - 2.98) < 0.01     # steps a minute: both feet
+    assert [lap["rest"] for lap in c["laps"]] == [False, False, True]
+    assert c["zones"] == {"seconds": [100, 400, 800, 400, 90], "bounds": [95, 114, 133, 152, 171], "source": "watch"}
+
+    s = c["samples"]
+    assert len(s["t"]) <= 200 and all(len(v) == len(s["t"]) for v in s.values())
+    assert s["t"][0] == 0 and s["speed"][0] == 3.0 and s["cad"][0] == 170 and s["hr"][-1] > s["hr"][0]
+    assert abs(s["lat"][0] - 40.0) < 0.001 and abs(s["lon"][0] + 75.0) < 0.001
+    thumb = c["thumb"]
+    assert len(thumb) % 2 == 0 and len(thumb) >= 40 and all(0 <= v <= 100 for v in thumb)
+    assert thumb[1] > thumb[-1] and thumb[0] < thumb[-2]      # heads north (up) and east (right)
+    # Strength files have no charts, and their heart rate per set still works.
+    assert parse_activity(strength_file(START, NOTEBOOK_SETS, heart_rate=lambda t: 120)).charts is None
+
+
+def test_parser_cardio_charts_worked_out_when_the_watch_has_none():
+    # One lap, no zone summary: a lap per mile from the samples, zones from the watch's max heart rate.
+    a = parse_activity(outdoor_run(max_hr_setting=180))
+    c = a.charts
+    assert c["laps_source"] == "distance" and len(c["laps"]) == 4          # 5400 m: 3 miles and the rest
+    assert [round(lap["time_s"]) for lap in c["laps"][:3]] == [536, 536, 536]
+    assert round(c["laps"][3]["distance_m"]) == 572
+    assert c["zones"]["source"] == "estimated" and c["zones"]["bounds"] == [90, 108, 126, 144, 162]
+    assert c["zones"]["seconds"] == [0, 360, 1080, 360, 0]     # 120 to 150 bpm, a beat a minute
+
+    # Treadmill: heart rate only. No route, no laps, and no zones without a max heart rate.
+    indoor = parse_activity(cardio_file(START, 600, 1500, records=[dict(t=t, heart_rate=130) for t in range(601)]))
+    assert set(indoor.charts) == {"samples"} and set(indoor.charts["samples"]) == {"t", "hr"}
+    # Nothing recorded at all: read, with nothing to draw.
+    assert parse_activity(cardio_file(START, 1831.41, 3169.22)).charts == {}
+
+
+def test_cardio_charts_are_saved_with_the_session():
+    from backend.services.garmin.cardio_charts import without_samples
+    fake = fresh_service()
+    preview = run(import_service.build_preview(UID, outdoor_run(max_hr_setting=180)))
+    result = run(import_service.confirm(UID, GarminImportConfirmRequest(activity=preview.activity, action="new")))
+    saved = fake._col(UID, "cardio_sessions").document(result.session_id).get().to_dict()
+    assert saved["charts"]["samples"]["t"] and saved["charts"]["laps"]
+    light = without_samples(saved["charts"])
+    assert "samples" not in light and light["has_samples"] and light["thumb"] and light["laps"]
+
+    # Merging into a session typed by hand adds the charts; undo takes them away again.
+    run(import_service.undo(UID, result.session_id, "cardio"))
+    fake._col(UID, "cardio_sessions").document("mine").set(dict(
+        id="mine", activity_type="running", started_at=START, duration_minutes=30, distance=3.4))
+    preview = run(import_service.build_preview(UID, outdoor_run(max_hr_setting=180)))
+    assert preview.proposed.action == "merge"
+    assert "Add route, splits and heart-rate charts from Garmin" in preview.merge_notes
+    run(import_service.confirm(UID, GarminImportConfirmRequest(
+        activity=preview.activity, action="merge", target_id="mine")))
+    merged = fake._col(UID, "cardio_sessions").document("mine").get().to_dict()
+    assert merged["charts"]["zones"] and merged["distance"] == 3.4
+    run(import_service.undo(UID, "mine", "cardio"))
+    assert fake._col(UID, "cardio_sessions").document("mine").get().to_dict()["charts"] is None

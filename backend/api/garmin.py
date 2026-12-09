@@ -249,6 +249,15 @@ async def patch_activity(activity_id: str, req: GarminActivityStatusUpdate,
         _raise(e)
 
 
+@router.get("/cardio-charts/{session_id}")
+async def get_cardio_charts(session_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Route, laps, heart-rate zones and samples for one cardio session ({} when it has none)."""
+    try:
+        return await sync_service.session_charts(_require(current_user), session_id)
+    except import_service.GarminImportError as e:
+        _raise(e)
+
+
 @router.post("/activities/dismiss-all")
 async def dismiss_all(current_user: Dict[str, Any] = Depends(get_current_user)):
     user_id = _require_sync(current_user)

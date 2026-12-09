@@ -242,6 +242,7 @@
 
         body().innerHTML = `
           ${summaryHtml(a)}
+          <div class="garmin-review-charts d-none" id="garminReviewCharts"></div>
           <div class="row g-4">
             <div class="col-lg-6">
               <h6 class="mb-2">Where should this go?</h6>
@@ -255,6 +256,13 @@
             <button class="btn btn-outline-secondary" id="garminBack">${backLabel}</button>
             <button class="btn btn-primary flex-grow-1 flex-sm-grow-0 px-4" id="garminConfirm">Import</button>
           </div>`;
+
+        // Cardio: the route, splits and heart rate from the watch, to recognise the activity by
+        const chartBox = document.getElementById('garminReviewCharts');
+        if (a.kind === 'cardio' && a.charts && window.cardioCharts
+                && window.cardioCharts.mount(chartBox, a.charts, { activityType: a.activity_type })) {
+            chartBox.classList.remove('d-none');
+        }
 
         const unitSel = document.getElementById('garminWeightUnit');
         if (unitSel) {

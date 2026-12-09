@@ -51,6 +51,14 @@ window.garminImportService = {
         return this._handle(response, 'Import failed.');
     },
 
+    /** Route, laps, heart-rate zones and samples for one cardio session ({} when it has none). */
+    async cardioCharts(sessionId) {
+        const response = await fetch(`/api/v3/garmin/cardio-charts/${encodeURIComponent(sessionId)}`, {
+            headers: await this._headers(false),
+        });
+        return this._handle(response, 'Could not load the charts.');
+    },
+
     /** Undo an import: deletes a created session or restores a merged one. */
     async undo(sessionId, sessionType) {
         const response = await fetch('/api/v3/garmin/import/undo', {

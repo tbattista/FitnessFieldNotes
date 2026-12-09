@@ -73,6 +73,9 @@ class ParsedGarminActivity(BaseModel):
     distance_m: Optional[float] = None
     total_ascent_m: Optional[float] = None
     laps: Optional[int] = None
+    charts: Optional[Dict[str, Any]] = Field(
+        None, description="Cardio chart data: laps, heart-rate zones, samples, route sketch (cardio_charts.py). "
+                          "None when the file was read before charts existed")
 
     # Strength
     exercises: List[ParsedGarminExercise] = Field(default_factory=list)
@@ -296,6 +299,7 @@ class GarminActivityItem(BaseModel):
     session_type: Optional[Literal["workout", "cardio"]] = None
     decided_at: Optional[datetime] = None
     editable: bool = Field(False, description="Imported through the set log, so it can be reopened and corrected")
+    thumb: Optional[List[int]] = Field(None, description="Route sketch as flat 0-100 x,y pairs, once the file is read")
 
 
 class GarminActivityStatusUpdate(BaseModel):

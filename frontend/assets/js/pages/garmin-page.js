@@ -95,6 +95,7 @@
                 ${i.summary ? `<div class="small mt-1">${esc(i.summary)}</div>` : ''}
                 ${i.detail ? `<div class="small text-muted mt-1 garmin-row-detail">${esc(i.detail)}</div>` : ''}
               </div>
+              ${i.thumb && window.cardioCharts ? window.cardioCharts.thumb(i.thumb, 'Route') : ''}
             </div>
             ${rowActions(i) ? `<div class="garmin-row-actions d-flex flex-wrap gap-2 mt-2">${rowActions(i)}</div>` : ''}
           </div>`;

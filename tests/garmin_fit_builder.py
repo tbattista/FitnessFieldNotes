@@ -18,10 +18,11 @@ _BASE = {
     0x00: ("B", 1, 0xFF),        # enum
     0x02: ("B", 1, 0xFF),        # uint8
     0x84: ("H", 2, 0xFFFF),      # uint16
+    0x85: ("i", 4, 0x7FFFFFFF),  # sint32
     0x86: ("I", 4, 0xFFFFFFFF),  # uint32
     0x8C: ("I", 4, 0),           # uint32z
 }
-_TYPE_BASE = {"enum": 0x00, "uint8": 0x02, "uint16": 0x84, "uint32": 0x86, "uint32z": 0x8C, "date_time": 0x86}
+_TYPE_BASE = {"enum": 0x00, "uint8": 0x02, "uint16": 0x84, "sint32": 0x85, "uint32": 0x86, "uint32z": 0x8C, "date_time": 0x86}
 
 _CRC_TABLE = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
               0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400]
@@ -70,7 +71,8 @@ def _encode(field, base, value, count):
                 v = int((v - FIT_EPOCH).total_seconds())
             v = _enum_value(field, v)
             scale = field.scale or 1
-            raw = int(round(float(v) * scale)) if scale != 1 else int(v)
+            offset = field.offset or 0
+            raw = int(round((float(v) + offset) * scale)) if (scale != 1 or offset) else int(v)
         out += struct.pack("<" + fmt, raw)
     return out
 
@@ -146,10 +148,39 @@ def strength_file(start: datetime, sets, serial=123456789, calories=216, avg_hr=
 
 
 def cardio_file(start: datetime, seconds: float, distance_m: float, sport="running", sub_sport="treadmill",
-                serial=123456789, calories=378, avg_hr=135, max_hr=166) -> bytes:
+                serial=123456789, calories=378, avg_hr=135, max_hr=166, records=None, laps=None,
+                zone_seconds=None, zone_bounds=None, max_hr_setting=None) -> bytes:
+    """records: list of dicts, one sample each: t (seconds from start) plus any of lat, lon (degrees),
+    speed (m/s), distance (m), altitude (m), heart_rate, cadence.
+    laps: list of dicts: seconds, distance_m, avg_hr, max_hr, cadence, intensity.
+    zone_seconds / zone_bounds: the watch's own time in heart-rate zones (7 and 6 values).
+    max_hr_setting: the max heart rate set on the watch."""
     b = FitBuilder()
     b.add("file_id", type="activity", manufacturer="garmin", product=4260, serial_number=serial, time_created=start)
     from datetime import timedelta
+    if max_hr_setting:
+        b.add("zones_target", max_heart_rate=max_hr_setting)
+    for r in records or []:
+        fields = dict(timestamp=start + timedelta(seconds=r["t"]))
+        if r.get("lat") is not None:
+            fields["position_lat"] = int(round(r["lat"] * 2 ** 31 / 180))
+            fields["position_long"] = int(round(r["lon"] * 2 ** 31 / 180))
+        for src, dst in (("heart_rate", "heart_rate"), ("cadence", "cadence"), ("distance", "distance"),
+                         ("speed", "enhanced_speed"), ("altitude", "enhanced_altitude")):
+            if r.get(src) is not None:
+                fields[dst] = r[src]
+        b.add("record", **fields)
+    t = start
+    for i, lap in enumerate(laps or []):
+        b.add("lap", timestamp=t + timedelta(seconds=lap["seconds"]), start_time=t,
+              total_elapsed_time=lap["seconds"], total_timer_time=lap["seconds"],
+              total_distance=lap.get("distance_m"), avg_heart_rate=lap.get("avg_hr"),
+              max_heart_rate=lap.get("max_hr"), avg_cadence=lap.get("cadence"),
+              intensity=lap.get("intensity", "active"), message_index=i)
+        t = t + timedelta(seconds=lap["seconds"])
+    if zone_seconds:
+        b.add("time_in_zone", reference_mesg="session", time_in_hr_zone=zone_seconds,
+              hr_zone_high_boundary=zone_bounds or [None] * 6)
     b.add("session", timestamp=start + timedelta(seconds=seconds), start_time=start, sport=sport,
           sub_sport=sub_sport, total_elapsed_time=seconds, total_timer_time=seconds,
           total_distance=distance_m, total_calories=calories, avg_heart_rate=avg_hr,

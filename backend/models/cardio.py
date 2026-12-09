@@ -59,6 +59,11 @@ class CardioSession(BaseModel):
     # Notes
     notes: Optional[str] = Field(None, max_length=500, description="Session notes")
 
+    # Charts from a watch file: laps, heart-rate zones, samples, route sketch
+    charts: Optional[Dict[str, Any]] = Field(
+        None, description="Chart data from an imported watch file (backend/services/garmin/cardio_charts.py). "
+                          "Lists of sessions leave out the per-sample data")
+
     # External Data Source (future-proof for imports)
     source: str = Field(default="manual", description="Data source: 'manual', 'strava', 'garmin', 'apple_health'")
     external_id: Optional[str] = Field(None, description="ID from external source for deduplication")
@@ -99,6 +104,7 @@ class CreateCardioSessionRequest(BaseModel):
     source: str = Field(default="manual", description="Data source: 'manual' or 'garmin'")
     external_id: Optional[str] = Field(None, description="External source ID for deduplication")
     import_meta: Optional[Dict[str, Any]] = Field(None, description="Import bookkeeping for undo")
+    charts: Optional[Dict[str, Any]] = Field(None, description="Chart data from an imported watch file")
 
 class UpdateCardioSessionRequest(BaseModel):
     """Request to update a cardio session"""

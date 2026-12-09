@@ -271,6 +271,7 @@ def cardio_fields(activity: ParsedGarminActivity, distance_unit: str = "mi") -> 
         "elevation_gain": ascent_ft,
         "elevation_unit": "ft",
         "activity_details": details,
+        "charts": activity.charts or None,
     }
 
 
@@ -292,6 +293,9 @@ def merge_cardio(existing: Dict[str, Any], fields: Dict[str, Any]) -> Tuple[Dict
         details.setdefault(k, v)
     if details != (existing.get("activity_details") or {}):
         update["activity_details"] = details
+    if fields.get("charts") and not existing.get("charts"):
+        update["charts"] = fields["charts"]
+        notes.append("Add route, splits and heart-rate charts from Garmin")
     snapshot = {k: existing.get(k) for k in update}
     if not notes:
         notes.append("Nothing new to add: everything Garmin recorded is already logged")

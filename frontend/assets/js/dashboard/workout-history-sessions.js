@@ -94,6 +94,9 @@ function renderSessionHistory() {
     paginatedSessions = filteredSessions.slice(startIndex, startIndex + size);
   }
 
+  // Weekly running distance and pace, when there are runs to show
+  if (isAllMode && window.cardioCharts) html += window.cardioCharts.weeks(sessions);
+
   // Group sessions by time period (use paginated sessions)
   const groups = groupSessionsByTimePeriod(paginatedSessions);
 
@@ -649,6 +652,12 @@ function renderCardioHistoryEntry(session) {
     if (ad.incline_percent || ad.incline) detailRows.push(`<div><i class="bx bx-trending-up me-1"></i>Incline: ${ad.incline_percent || ad.incline}%</div>`);
   }
   if (session.notes) detailRows.push(`<div class="mt-2 fst-italic text-muted">"${escapeHtml(session.notes)}"</div>`);
+
+  // Route, splits and heart-rate charts from the watch file, drawn when the details open
+  const cc = window.cardioCharts;
+  if (cc && (cc.hasCharts(session) || cc.mayHaveCharts(session))) {
+    detailRows.push(`<div class="cc-panel" data-cc-session="${session.id}"></div>`);
+  }
 
   const hasDetails = detailRows.length > 0;
   const collapseId = `cardio-hist-${session.id}`;

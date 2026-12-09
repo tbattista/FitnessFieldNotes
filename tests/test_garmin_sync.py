@@ -426,3 +426,32 @@ if __name__ == "__main__":
             print(f"FAIL {name}: {e}")
     print(f"\n{len(tests) - failed}/{len(tests)} passed")
     sys.exit(1 if failed else 0)
+
+
+def test_charts_for_a_run_imported_before_charts_existed():
+    fake = setup()
+    records = [dict(t=t, lat=40.0 + t * 0.00002, lon=-75.0, speed=3.0, distance=t * 3.0, heart_rate=130)
+               for t in range(1201)]
+    FakeClient.files[3] = cardio_file(RUN_START, 1200, 3600, serial=99, sub_sport="generic", records=records)
+    run(sync_service.sync(UID))
+    preview = run(sync_service.activity_preview(UID, "3"))
+    saved = run(import_service.confirm(UID, GarminImportConfirmRequest(activity=preview.activity, action="new")))
+    run(sync_service.mark_imported(UID, "3", saved))
+    assert status_of("3").thumb                       # the Garmin page gets the route sketch
+    session = fake._col(UID, "cardio_sessions").document(saved.session_id)
+    assert run(sync_service.session_charts(UID, saved.session_id)) == session.get().to_dict()["charts"]
+    assert FakeClient.downloads == [3]                # already saved: nothing fetched
+
+    # As it was before charts: none on the session, none on the cached file.
+    session.update({"charts": None})
+    cached = fake._col(UID, "garmin_activities").document("3").get().to_dict()["activity"]
+    fake._col(UID, "garmin_activities").document("3").update({"activity": {**cached, "charts": None}})
+    charts = run(sync_service.session_charts(UID, saved.session_id))
+    assert charts["samples"]["lat"] and charts["laps"] and FakeClient.downloads == [3, 3]
+    assert session.get().to_dict()["charts"] == charts
+    run(sync_service.session_charts(UID, saved.session_id))
+    assert FakeClient.downloads == [3, 3]             # fetched once
+
+    # A session typed by hand has none, and that is not an error.
+    fake._col(UID, "cardio_sessions").document("mine").set({"id": "mine", "activity_type": "running"})
+    assert run(sync_service.session_charts(UID, "mine")) == {}
