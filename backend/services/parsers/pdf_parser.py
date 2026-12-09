@@ -1,6 +1,6 @@
 """
 PDF Parser - Extracts workout data from PDF documents.
-Sends PDF bytes directly to Gemini multimodal API.
+Sends PDF bytes to the configured AI model (services/llm.py).
 """
 
 import logging
@@ -10,7 +10,7 @@ from .ai_parser import get_ai_parser
 
 logger = logging.getLogger(__name__)
 
-# Max PDF size: 10MB (Gemini supports up to 20MB inline)
+# Max PDF size: 10MB (providers accept more, but uploads stay small)
 MAX_PDF_BYTES = 10 * 1024 * 1024
 
 

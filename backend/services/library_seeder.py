@@ -7,7 +7,7 @@ Spin difficulty) and a range of lengths, so the pages fill evenly instead of
 clustering. Each workout gets AI-written SEO copy like any admin generation.
 
 Runs in a background thread when started from /library-admin (the server has
-the Gemini + Firebase keys), or synchronously from
+the AI + Firebase keys), or synchronously from
 backend/scripts/seed_library.py.
 """
 

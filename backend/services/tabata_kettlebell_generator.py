@@ -1,5 +1,5 @@
 """
-Tabata Kettlebell Generator - Uses Google Gemini to create structured
+Tabata Kettlebell Generator - Uses the configured AI model to create structured
 tabata-style kettlebell workouts.
 
 Terminology (Tabata standard):
@@ -16,7 +16,7 @@ and coaching cues — then expands that into a flat list of segments with precis
 
 import json
 import logging
-import os
+from . import llm
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List
@@ -387,7 +387,6 @@ def _athlete_notes_block(notes: str | None) -> str:
 @dataclass
 class TabataKettlebellGeneratorConfig:
     """Configuration for tabata kettlebell generator."""
-    model: str = "gemini-2.5-flash-lite"
     max_output_tokens: int = 4096
     temperature: float = 0.8
 
@@ -445,28 +444,16 @@ def _build_prompt(
 
 
 class TabataKettlebellGenerator:
-    """Generates structured tabata kettlebell workouts using Gemini AI."""
+    """Generates structured tabata kettlebell workouts using the configured AI model (see llm.py)."""
 
     SET_REST_SECONDS = 60  # 60s rest between Tabata sets
 
-    def __init__(self, api_key: str = None):
+    def __init__(self):
         self.config = TabataKettlebellGeneratorConfig()
-        self.client = None
-        self._api_key = api_key
-
-    def _get_client(self):
-        """Lazy-initialize the Gemini client."""
-        if self.client is None:
-            from google import genai
-            key = self._api_key or os.getenv("GEMINI_API_KEY")
-            if not key:
-                raise ValueError("GEMINI_API_KEY not configured")
-            self.client = genai.Client(api_key=key)
-        return self.client
 
     def is_available(self) -> bool:
         """Check if the generator is configured and available."""
-        return bool(self._api_key or os.getenv("GEMINI_API_KEY"))
+        return llm.is_available()
 
     def generate(
         self,
@@ -497,9 +484,7 @@ class TabataKettlebellGenerator:
             Dict matching TabataKettlebellPlan schema.
         """
         try:
-            from google.genai import types
 
-            client = self._get_client()
             include_exercises = include_exercises or []
             exclude_exercises = exclude_exercises or []
             system_instruction = _build_prompt(
@@ -534,20 +519,12 @@ class TabataKettlebellGenerator:
             user_prompt_parts.append("Return JSON only.")
             user_prompt = " ".join(user_prompt_parts)
 
-            response = client.models.generate_content(
-                model=self.config.model,
-                contents=[user_prompt],
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    temperature=self.config.temperature,
-                    max_output_tokens=self.config.max_output_tokens,
-                ),
-            )
+            response_text = llm.generate(
+                system_instruction, [user_prompt],
+                temperature=self.config.temperature, max_tokens=self.config.max_output_tokens)
 
-            response_text = response.text.strip()
             logger.info(
-                f"Gemini tabata-kettlebell response length: {len(response_text)} chars"
+                f"AI tabata-kettlebell response length: {len(response_text)} chars"
             )
             parsed = json.loads(response_text)
 

@@ -6,9 +6,9 @@ AI-generated spin bike interval workouts with structured ride plans.
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from typing import Dict, Any
 import logging
-import os
 
 from ..models.spin_ride import GenerateSpinRideRequest, SpinRidePlan
+from ..services import llm
 from ..services.spin_ride_generator import get_spin_ride_generator
 from ..services.ai_rate_limiter import ai_rate_limiter
 from ..middleware.auth import get_current_user, extract_user_id, extract_user_email
@@ -41,7 +41,7 @@ async def spin_ride_status():
     generator = get_spin_ride_generator()
     return {
         "available": generator.is_available(),
-        "gemini_key_set": bool(os.getenv("GEMINI_API_KEY")),
+        "ai": llm.describe(),
     }
 
 

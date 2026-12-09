@@ -1,7 +1,7 @@
 """
 Fill the public workout library with AI-generated Tabata workouts and Spin rides.
 
-Needs GEMINI_API_KEY and the FIREBASE_* variables (same as the server). The
+Needs the AI variables (AI_PROVIDER / AI_MODEL / AI_API_KEY, or just GEMINI_API_KEY) and the FIREBASE_* variables (same as the server). The
 same fill can be started from /library-admin ("Fill library") on the live site.
 
 Usage:
@@ -47,7 +47,7 @@ def main(tabata, spin, dry_run, email):
         print("Firestore is not available. Check the FIREBASE_* environment variables.")
         return 1
     if not all(g.is_available() for g in _default_generators().values()):
-        print("GEMINI_API_KEY is not set.")
+        print("No AI provider is configured (set AI_PROVIDER / AI_MODEL / AI_API_KEY, or GEMINI_API_KEY).")
         return 1
 
     job = run_seed(SeedJob(tabata, spin), email, rng)

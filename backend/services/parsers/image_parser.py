@@ -1,5 +1,5 @@
 """
-Image Parser - Extracts workout data from images using Gemini multimodal.
+Image Parser - Extracts workout data from images using the configured AI model.
 Handles photos of workouts, screenshots, whiteboard photos, etc.
 """
 
@@ -17,7 +17,7 @@ SUPPORTED_TYPES = {
     "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"
 }
 
-# Max image size to send to Gemini (4MB after resize)
+# Max image size to send to the model (4MB after resize)
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 # Max dimension for resize

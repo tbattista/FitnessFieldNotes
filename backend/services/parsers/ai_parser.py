@@ -1,14 +1,14 @@
 """
-AI Parser - Uses Google Gemini to extract workout data from any content.
-Handles text, images, and PDFs via multimodal Gemini API.
+AI Parser - extracts workout data from any content (text, images, PDFs)
+using the configured AI model (see services/llm.py).
 """
 
 import json
 import logging
-import os
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
 
+from .. import llm
 from .base_parser import ParseResult
 
 logger = logging.getLogger(__name__)
@@ -82,45 +82,31 @@ OUTPUT SCHEMA (respond with ONLY this JSON, no other text):
 @dataclass
 class AIParserConfig:
     """Configuration for AI parser."""
-    model: str = "gemini-2.5-flash-lite"
     max_output_tokens: int = 4096
     temperature: float = 0.1  # Low temperature for structured extraction
 
 
 class AIParser:
-    """Wraps Google Gemini API for workout extraction from any content type."""
+    """Workout extraction from any content type."""
 
-    def __init__(self, api_key: str = None):
+    def __init__(self):
         self.config = AIParserConfig()
-        self.client = None
-        self._api_key = api_key
-
-    def _get_client(self):
-        """Lazy-initialize the Gemini client."""
-        if self.client is None:
-            from google import genai
-            key = self._api_key or os.getenv("GEMINI_API_KEY")
-            if not key:
-                raise ValueError("GEMINI_API_KEY not configured")
-            self.client = genai.Client(api_key=key)
-        return self.client
 
     def is_available(self) -> bool:
         """Check if the AI parser is configured and available."""
-        return bool(self._api_key or os.getenv("GEMINI_API_KEY"))
+        return llm.is_available()
 
     def parse_text(self, text: str) -> ParseResult:
-        """Parse text content using Gemini AI."""
-        return self._call_gemini(
+        """Parse text content with the AI model."""
+        return self._call_model(
             contents=[text],
             source_format="ai (text)"
         )
 
     def parse_image(self, image_bytes: bytes, mime_type: str) -> ParseResult:
-        """Parse image content using Gemini AI multimodal."""
-        from google.genai import types
-        image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        return self._call_gemini(
+        """Parse image content with the AI model."""
+        image_part = llm.Attachment(image_bytes, mime_type)
+        return self._call_model(
             contents=[
                 "Extract the workout information from this image:",
                 image_part
@@ -129,10 +115,9 @@ class AIParser:
         )
 
     def parse_pdf(self, pdf_bytes: bytes) -> ParseResult:
-        """Parse PDF content using Gemini AI multimodal."""
-        from google.genai import types
-        pdf_part = types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf")
-        return self._call_gemini(
+        """Parse PDF content with the AI model."""
+        pdf_part = llm.Attachment(pdf_bytes, "application/pdf")
+        return self._call_model(
             contents=[
                 "Extract the workout information from this PDF document:",
                 pdf_part
@@ -141,8 +126,8 @@ class AIParser:
         )
 
     def parse_url_content(self, extracted_text: str, source_url: str) -> ParseResult:
-        """Parse text extracted from a URL using Gemini AI."""
-        return self._call_gemini(
+        """Parse text extracted from a URL with the AI model."""
+        return self._call_model(
             contents=[
                 f"The following text was extracted from {source_url}. "
                 f"Extract the workout information:\n\n{extracted_text}"
@@ -150,26 +135,12 @@ class AIParser:
             source_format="ai (url)"
         )
 
-    def _call_gemini(self, contents: list, source_format: str) -> ParseResult:
-        """Make the actual Gemini API call and parse the response."""
+    def _call_model(self, contents: list, source_format: str) -> ParseResult:
+        """Ask the model and parse the response."""
         try:
-            from google.genai import types
-
-            client = self._get_client()
-
-            response = client.models.generate_content(
-                model=self.config.model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=WORKOUT_EXTRACTION_PROMPT,
-                    response_mime_type="application/json",
-                    temperature=self.config.temperature,
-                    max_output_tokens=self.config.max_output_tokens,
-                ),
-            )
-
-            # Parse the JSON response
-            response_text = response.text.strip()
+            response_text = llm.generate(
+                WORKOUT_EXTRACTION_PROMPT, contents,
+                temperature=self.config.temperature, max_tokens=self.config.max_output_tokens)
             workout_data = json.loads(response_text)
 
             # Validate minimum structure

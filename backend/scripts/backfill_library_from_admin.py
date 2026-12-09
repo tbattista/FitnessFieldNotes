@@ -3,7 +3,7 @@ Backfill the public workout library from the admin's saved spin rides.
 
 Completed spin rides are stored with their full plan at
 users/{uid}/spin_rides/{id}. This copies the admin's rides into
-library_workouts (with AI-written SEO copy when GEMINI_API_KEY is set).
+library_workouts (with AI-written SEO copy when an AI provider is configured).
 Rides whose title is already in the library are skipped, so it is safe to re-run.
 
 Tabata plans were never stored server-side, so past Tabata workouts cannot be

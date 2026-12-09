@@ -1,11 +1,11 @@
 """
-Spin Ride Generator - Uses Google Gemini to create structured spin bike interval workouts.
+Spin Ride Generator - Uses the configured AI model to create structured spin bike interval workouts.
 Generates ride plans with resistance levels, RPM targets, and coaching cues.
 """
 
 import json
 import logging
-import os
+from . import llm
 from dataclasses import dataclass
 from typing import Dict, Any, List
 
@@ -515,32 +515,19 @@ def _format_examples_section(examples: List[Dict[str, Any]]) -> str:
 @dataclass
 class SpinRideGeneratorConfig:
     """Configuration for spin ride generator."""
-    model: str = "gemini-2.5-flash-lite"
     max_output_tokens: int = 4096
     temperature: float = 0.7
 
 
 class SpinRideGenerator:
-    """Generates structured spin bike interval workouts using Gemini AI."""
+    """Generates structured spin bike interval workouts using the configured AI model (see llm.py)."""
 
-    def __init__(self, api_key: str = None):
+    def __init__(self):
         self.config = SpinRideGeneratorConfig()
-        self.client = None
-        self._api_key = api_key
-
-    def _get_client(self):
-        """Lazy-initialize the Gemini client."""
-        if self.client is None:
-            from google import genai
-            key = self._api_key or os.getenv("GEMINI_API_KEY")
-            if not key:
-                raise ValueError("GEMINI_API_KEY not configured")
-            self.client = genai.Client(api_key=key)
-        return self.client
 
     def is_available(self) -> bool:
         """Check if the generator is configured and available."""
-        return bool(self._api_key or os.getenv("GEMINI_API_KEY"))
+        return llm.is_available()
 
     def generate(
         self,
@@ -564,11 +551,9 @@ class SpinRideGenerator:
             Dict matching SpinRidePlan schema
         """
         try:
-            from google.genai import types
             from .spin_ride_validator import validate_spin_ride_plan
             from .spin_ride_examples import fetch_top_examples
 
-            client = self._get_client()
             target_seconds = duration_minutes * 60
             resolved_difficulty = difficulty or "moderate"
 
@@ -601,18 +586,10 @@ class SpinRideGenerator:
                 if extra_parts:
                     parts.extend(extra_parts)
                 prompt = " ".join(parts)
-                response = client.models.generate_content(
-                    model=self.config.model,
-                    contents=[prompt],
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        response_mime_type="application/json",
-                        temperature=self.config.temperature,
-                        max_output_tokens=self.config.max_output_tokens,
-                    ),
-                )
-                response_text = response.text.strip()
-                logger.info(f"Gemini spin ride response length: {len(response_text)} chars")
+                response_text = llm.generate(
+                    system_instruction, [prompt],
+                    temperature=self.config.temperature, max_tokens=self.config.max_output_tokens)
+                logger.info(f"AI spin ride response length: {len(response_text)} chars")
                 return json.loads(response_text)
 
             parsed = _call_ai()

@@ -14,7 +14,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-os.environ.pop("GEMINI_API_KEY", None)
+for _var in ("GEMINI_API_KEY", "AI_API_KEY", "AI_PROVIDER", "AI_MODEL"):
+    os.environ.pop(_var, None)
 os.environ.pop("LIBRARY_REUSE_MIN_POOL", None)
 
 import asyncio  # noqa: E402
@@ -188,7 +189,7 @@ def test_seed_endpoint_is_admin_only_and_needs_ai():
     assert client.post("/api/v3/library/admin/seed", json={}).status_code == 403
     admin = _client(email="tbattista@gmail.com", uid="admin")
     res = admin.post("/api/v3/library/admin/seed", json={})
-    assert res.status_code == 503 and "GEMINI_API_KEY" in res.json()["detail"]
+    assert res.status_code == 503 and "AI generation is not available" in res.json()["detail"]
     assert admin.get("/api/v3/library/admin/seed").json()["running"] is False
 
 

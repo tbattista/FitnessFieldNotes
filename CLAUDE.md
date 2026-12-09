@@ -135,6 +135,11 @@ Required in `.env`:
 - FIREBASE_PROJECT_ID, FIREBASE_PRIVATE_KEY, FIREBASE_CLIENT_EMAIL
 - RAILWAY_PUBLIC_DOMAIN (for share URLs in production)
 - GOTENBERG_URL (PDF service, optional)
+- AI (all optional; every AI feature goes through `backend/services/llm.py`, never call a provider SDK directly):
+  - AI_PROVIDER: `google` (default) | `anthropic` | `openai` | `compatible` (any OpenAI-style server, for open-source models)
+  - AI_MODEL: model name; comma-separated names are tried in order when one is retired. Required for `openai` and `compatible`
+  - AI_API_KEY: key for the chosen provider (falls back to GEMINI_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY)
+  - AI_BASE_URL: `compatible` only, e.g. `https://openrouter.ai/api/v1`
 - PORT (defaults to 8001)
 
 ---

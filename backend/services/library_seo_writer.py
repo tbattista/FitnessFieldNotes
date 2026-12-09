@@ -3,7 +3,7 @@ Library SEO Writer — one small AI call per published workout that writes the
 search-facing copy (page title, slug, meta description, intro paragraphs).
 
 Called once at publish time and stored, never per page view. Falls back to the
-deterministic copy in workout_library_service.fallback_seo when Gemini is not
+deterministic copy in workout_library_service.fallback_seo when no AI model is
 configured or the call fails.
 """
 
@@ -11,14 +11,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from typing import Any, Dict, Optional
 
+from . import llm
 from .workout_library_service import fallback_seo, plan_minutes, tabata_exercises
 
 logger = logging.getLogger(__name__)
-
-MODEL = "gemini-2.5-flash-lite"
 
 _SYSTEM = """You write SEO copy for a free workout website (Fitness Field Notes).
 Given one workout, return JSON with exactly these keys:
@@ -51,25 +49,10 @@ def _describe(workout_type: str, plan: Dict[str, Any]) -> str:
 def write_seo(workout_type: str, plan: Dict[str, Any]) -> Dict[str, Any]:
     """Return SEO fields for a workout (AI-written when possible)."""
     base = fallback_seo(workout_type, plan)
-    key = os.getenv("GEMINI_API_KEY")
-    if not key:
+    if not llm.is_available():
         return base
     try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=key)
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=[_describe(workout_type, plan)],
-            config=types.GenerateContentConfig(
-                system_instruction=_SYSTEM,
-                response_mime_type="application/json",
-                temperature=0.6,
-                max_output_tokens=800,
-            ),
-        )
-        data = json.loads(response.text.strip())
+        data = json.loads(llm.generate(_SYSTEM, _describe(workout_type, plan), temperature=0.6, max_tokens=800))
         return _merge(base, data)
     except Exception as e:
         logger.warning(f"library SEO writer failed, using fallback copy: {type(e).__name__}: {e}")

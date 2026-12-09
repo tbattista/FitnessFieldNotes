@@ -162,7 +162,7 @@ async def parse_workout_ai(
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
 ):
     """
-    Parse workout content using AI (Gemini).
+    Parse workout content using AI.
     Use when standard parsers fail or for messy/unstructured text.
     """
     user_id = extract_user_id(current_user) or request.anonymous_id or "anon"

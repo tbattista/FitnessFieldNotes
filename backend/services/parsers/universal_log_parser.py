@@ -1,5 +1,5 @@
 """
-Universal Log Parser - Uses Google Gemini to extract session data from photos and text.
+Universal Log Parser - Uses the configured AI model to extract session data from photos and text.
 Handles treadmill screens, Apple Watch summaries, bike computers, whiteboard workouts, etc.
 Returns structured cardio or strength session data (not workout templates).
 """
@@ -7,7 +7,7 @@ Returns structured cardio or strength session data (not workout templates).
 import base64
 import json
 import logging
-import os
+from .. import llm
 from dataclasses import dataclass
 from typing import Optional, List, Dict, Any
 
@@ -112,32 +112,19 @@ When needs_clarification is true, populate questions like:
 @dataclass
 class UniversalLogParserConfig:
     """Configuration for universal log parser."""
-    model: str = "gemini-2.5-flash-lite"
     max_output_tokens: int = 4096
     temperature: float = 0.1
 
 
 class UniversalLogParser:
-    """Parses fitness activity data from photos and text using Gemini multimodal AI."""
+    """Parses fitness activity data from photos and text using the configured AI model (see llm.py)."""
 
-    def __init__(self, api_key: str = None):
+    def __init__(self):
         self.config = UniversalLogParserConfig()
-        self.client = None
-        self._api_key = api_key
-
-    def _get_client(self):
-        """Lazy-initialize the Gemini client."""
-        if self.client is None:
-            from google import genai
-            key = self._api_key or os.getenv("GEMINI_API_KEY")
-            if not key:
-                raise ValueError("GEMINI_API_KEY not configured")
-            self.client = genai.Client(api_key=key)
-        return self.client
 
     def is_available(self) -> bool:
         """Check if the parser is configured and available."""
-        return bool(self._api_key or os.getenv("GEMINI_API_KEY"))
+        return llm.is_available()
 
     def parse(
         self,
@@ -160,23 +147,13 @@ class UniversalLogParser:
             return self._error_response("No input provided — please add a description or photo")
 
         try:
-            from google.genai import types
 
-            client = self._get_client()
-            contents = self._build_contents(text, images, answers, types)
+            contents = self._build_contents(text, images, answers)
 
-            response = client.models.generate_content(
-                model=self.config.model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=UNIVERSAL_LOG_PROMPT,
-                    response_mime_type="application/json",
-                    temperature=self.config.temperature,
-                    max_output_tokens=self.config.max_output_tokens,
-                ),
-            )
+            response_text = llm.generate(
+                UNIVERSAL_LOG_PROMPT, contents,
+                temperature=self.config.temperature, max_tokens=self.config.max_output_tokens)
 
-            response_text = response.text.strip()
             parsed = json.loads(response_text)
 
             # Validate and normalize the response
@@ -194,9 +171,8 @@ class UniversalLogParser:
         text: Optional[str],
         images: Optional[List[Any]],
         answers: Optional[Dict[str, str]],
-        types,
     ) -> list:
-        """Build the Gemini contents list from inputs."""
+        """Build the message for the model: text, with each photo as an attachment."""
         contents = ["Analyze this fitness activity data and extract session information."]
 
         # Add each image as a multimodal Part
@@ -204,9 +180,7 @@ class UniversalLogParser:
             for img in images:
                 try:
                     image_bytes = base64.b64decode(img.data)
-                    contents.append(
-                        types.Part.from_bytes(data=image_bytes, mime_type=img.mime_type)
-                    )
+                    contents.append(llm.Attachment(image_bytes, img.mime_type))
                 except Exception as e:
                     logger.warning(f"Skipping invalid image: {e}")
 

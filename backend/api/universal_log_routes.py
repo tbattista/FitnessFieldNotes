@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import Dict, Any
 from datetime import datetime, timezone
 import logging
-import os
 
 from ..models import (
     UniversalLogParseRequest,
@@ -20,6 +19,7 @@ from ..models import (
     CreateAndCompleteSessionRequest,
     UpdateWorkoutRequest,
 )
+from ..services import llm
 from ..services.parsers.universal_log_parser import get_universal_log_parser
 from ..services.firestore_data_service import firestore_data_service
 from ..services.firebase_service import firebase_service
@@ -50,7 +50,7 @@ async def universal_log_status():
     parser = get_universal_log_parser()
     return {
         "available": parser.is_available(),
-        "gemini_key_set": bool(os.getenv("GEMINI_API_KEY")),
+        "ai": llm.describe(),
     }
 
 
@@ -60,7 +60,7 @@ async def parse_activity(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """
-    Parse activity data (text + images) using Gemini AI.
+    Parse activity data (text + images) using AI.
     Returns structured session data (cardio or strength) or clarifying questions.
     Authenticated users only.
     """
@@ -77,7 +77,7 @@ async def parse_activity(
 
     parser = get_universal_log_parser()
     if not parser.is_available():
-        logger.warning(f"Universal log parser unavailable. GEMINI_API_KEY set: {bool(os.getenv('GEMINI_API_KEY'))}")
+        logger.warning(f"Universal log parser unavailable. {llm.unavailable_reason()}")
         raise HTTPException(status_code=503, detail="AI analysis is not available — please try again later")
 
     try:

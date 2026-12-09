@@ -22,11 +22,11 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from .. import llm
 from ..ai_rate_limiter import ai_rate_limiter
 from . import import_service as imp
 from . import matching
@@ -39,7 +39,6 @@ MAX_EXERCISES = 30
 MAX_ADDED_SETS = 10          # per exercise
 MAX_CACHED_MATCHES = 5
 PLAN_VERSION = "1"           # bump when the prompt or plan format changes: old cached plans are ignored
-DEFAULT_MODELS = ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 SYSTEM_PROMPT = """You line up a person's own notes about a gym workout with the sets their Garmin watch recorded.
@@ -151,41 +150,10 @@ def local_date(when: datetime, tz_offset_minutes: Optional[int]) -> str:
 
 
 def is_available() -> bool:
-    return _generate is not None or bool(os.getenv("GEMINI_API_KEY"))
+    return _generate is not None or llm.is_available()
 
 
 # ── the model ────────────────────────────────────────────────────────────────
-
-def _models() -> List[str]:
-    """Models to try, in order. GARMIN_NOTES_MODEL (if set) first; the last is the one the rest of the app uses."""
-    out = []
-    for name in (os.getenv("GARMIN_NOTES_MODEL"), *DEFAULT_MODELS):
-        if name and name not in out:
-            out.append(name)
-    return out
-
-
-def _call_gemini(system: str, message: str) -> str:
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-    config = types.GenerateContentConfig(
-        system_instruction=system, response_mime_type="application/json",
-        temperature=0.1, max_output_tokens=8192)
-    models = _models()
-    for i, model in enumerate(models):
-        try:
-            response = client.models.generate_content(model=model, contents=[message], config=config)
-            return response.text or ""
-        except Exception as e:   # noqa: BLE001
-            # Google retires models: when this one is gone, the next may still answer.
-            gone = getattr(e, "code", None) == 404 or "NOT_FOUND" in str(e)
-            if not gone or i == len(models) - 1:
-                raise
-            logger.warning(f"Garmin notes: model {model} is not available, trying {models[i + 1]}")
-    return ""
-
 
 def _clock(iso: Optional[str]) -> str:
     when = matching.to_utc(iso)
@@ -207,7 +175,7 @@ def _message(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str)
 
 async def make_plan(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str) -> Dict[str, Any]:
     """Ask the model how the notes line up with the watch sets. Raises NotesError."""
-    generate = _generate or _call_gemini
+    generate = _generate or (lambda system, message: llm.generate(system, message, max_tokens=8192, temperature=0.1))
     try:
         raw = await asyncio.to_thread(generate, SYSTEM_PROMPT, _message(text, sets, known, unit))
         plan = json.loads((raw or "").strip())

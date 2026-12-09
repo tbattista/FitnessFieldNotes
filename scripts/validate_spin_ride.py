@@ -40,14 +40,14 @@ def _load_plan_from_path(path: str) -> dict:
 
 
 def _generate_plan(duration: int, difficulty: str, include_all_outs: bool) -> dict:
-    """Call the generator directly (requires GEMINI_API_KEY)."""
+    """Call the generator directly (requires an AI provider: see backend/services/llm.py)."""
     from dotenv import load_dotenv
     load_dotenv()
     from backend.services.spin_ride_generator import get_spin_ride_generator
 
     gen = get_spin_ride_generator()
     if not gen.is_available():
-        print("ERROR: GEMINI_API_KEY is not configured — cannot generate.", file=sys.stderr)
+        print("ERROR: no AI provider is configured — cannot generate.", file=sys.stderr)
         sys.exit(2)
     return gen.generate(
         duration_minutes=duration,

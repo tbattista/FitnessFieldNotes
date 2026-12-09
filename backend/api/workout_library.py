@@ -136,7 +136,7 @@ async def admin_seed_library(
     if not workout_library_service.is_available():
         raise HTTPException(status_code=503, detail="Library storage (Firestore) is not available")
     if not all(g.is_available() for g in _default_generators().values()):
-        raise HTTPException(status_code=503, detail="AI generation is not available (GEMINI_API_KEY not set)")
+        raise HTTPException(status_code=503, detail="AI generation is not available (no AI provider configured)")
     try:
         job = start_background_seed(request.tabata, request.spin, extract_user_email(current_user))
     except RuntimeError as e:
