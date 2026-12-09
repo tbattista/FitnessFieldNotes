@@ -2,13 +2,15 @@
  * Garmin page: every Garmin activity (synced or uploaded) with its status.
  * Filters: To review | Imported | Dismissed | All. Review opens full width on
  * the page via window.garminImportReview.mount().
- * @version 2.0.0
+ * Workout notes: type what you did on a day; when that day's strength workout
+ * is reviewed, the sets are matched to the notes (backend/services/garmin/notes.py).
+ * @version 2.1.0
  */
 (function () {
     'use strict';
 
     const svc = () => window.garminImportService;
-    const state = { connection: null, items: [], filter: 'review', loaded: false };
+    const state = { connection: null, items: [], filter: 'review', loaded: false, notes: {}, noteDateTouched: false };
 
     const TYPE_ICON = {
         strength_training: 'bx-dumbbell', indoor_strength_training: 'bx-dumbbell', hiit: 'bx-bolt-circle',
@@ -87,6 +89,7 @@
                   <span class="fw-semibold garmin-row-name">${esc(i.name)}</span>
                   <span class="badge ${cls}">${esc(label)}</span>
                   ${i.source === 'upload' ? '<span class="badge bg-label-info">File</span>' : ''}
+                  ${hasNote(i) ? '<span class="badge bg-label-primary garmin-note-badge" title="Its sets will be matched to your notes when you review it"><i class="bx bx-edit-alt"></i> Notes ready</span>' : ''}
                 </div>
                 <div class="small text-muted">${esc(fmtWhen(i.started_at))}${metrics(i) ? ` · ${esc(metrics(i))}` : ''}</div>
                 ${i.summary ? `<div class="small mt-1">${esc(i.summary)}</div>` : ''}
@@ -95,6 +98,83 @@
             </div>
             ${rowActions(i) ? `<div class="garmin-row-actions d-flex flex-wrap gap-2 mt-2">${rowActions(i)}</div>` : ''}
           </div>`;
+    }
+
+    // ── workout notes ──────────────────────────────────────────────────────
+
+    const hasSets = i => i.kind === 'strength' || i.kind === 'interval';
+
+    /** A workout waiting for review whose day has notes. */
+    function hasNote(i) {
+        return i.status === 'review' && hasSets(i) && i.started_at && !!state.notes[svc().localDate(i.started_at)];
+    }
+
+    function fmtDay(date) {
+        return new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    }
+
+    /** Shows the notes for the picked day, and which Garmin workout they go with. */
+    function showNote() {
+        const date = $('garminNoteDate').value;
+        $('garminNoteText').value = state.notes[date] || '';
+        const workout = state.items.find(i => hasSets(i) && i.started_at && svc().localDate(i.started_at) === date
+            && i.status !== 'skipped');
+        let text = `No Garmin workout on ${fmtDay(date)} yet. Your notes are kept until it syncs.`;
+        if (workout && workout.status === 'review') {
+            text = `Goes with ${workout.name}, ${fmtWhen(workout.started_at)}. Its sets are matched to these notes when you review it.`;
+        } else if (workout) {
+            text = `${workout.name} on ${fmtDay(date)} is already ${workout.status}.`;
+        }
+        $('garminNoteStatus').textContent = date ? text : 'Pick the day of the workout.';
+    }
+
+    /** Until a day is picked by hand: the latest workout still waiting for notes, else today. */
+    function defaultNoteDate() {
+        const waiting = state.items
+            .filter(i => i.status === 'review' && hasSets(i) && i.started_at)
+            .sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+        const open = waiting.find(i => !state.notes[svc().localDate(i.started_at)]) || waiting[0];
+        return svc().localDate(open ? open.started_at : null);
+    }
+
+    function renderNotes() {
+        $('garminNotesCard').classList.remove('d-none');
+        const input = $('garminNoteDate');
+        const typing = $('garminNoteText').value.trim() !== (state.notes[input.value] || '');
+        if (!state.noteDateTouched && !typing) input.value = defaultNoteDate();
+        if (!input.value) input.value = svc().localDate();
+        input.max = svc().localDate();
+        if (!typing) showNote();
+    }
+
+    async function loadNotes() {
+        try {
+            const r = await svc().listNotes();
+            state.notes = {};
+            (r.notes || []).forEach(n => { state.notes[n.date] = n.text; });
+        } catch (e) {
+            state.notes = {};
+        }
+    }
+
+    async function saveNote() {
+        const date = $('garminNoteDate').value;
+        if (!date) return;
+        const btn = $('garminNoteSave');
+        const text = $('garminNoteText').value.trim();
+        btn.disabled = true;
+        try {
+            await svc().saveNote(date, text);
+            if (text) state.notes[date] = text; else delete state.notes[date];
+            state.noteDateTouched = true;     // stay on the day just saved
+            showNote();
+            renderList();
+            notify(text ? `Notes saved for ${fmtDay(date)}` : 'Notes removed', 'success');
+        } catch (e) {
+            notify(e.message, 'danger');
+        } finally {
+            btn.disabled = false;
+        }
     }
 
     const EMPTY = {
@@ -125,6 +205,7 @@
             state.items = await svc().listActivities();
             state.loaded = true;
             renderList();
+            renderNotes();
         } catch (e) {
             $('garminList').innerHTML = `<div class="alert alert-danger small">${esc(e.message)}</div>`;
         }
@@ -149,6 +230,8 @@
         $('garminReviewView').classList.add('d-none');
         $('garminListView').classList.remove('d-none');
         if (changed) loadList();
+        // Notes typed in the set editor are kept for that day: show them here too.
+        loadNotes().then(() => { renderList(); renderNotes(); });
         window.scrollTo({ top: 0 });
     }
 
@@ -262,7 +345,8 @@
 
     async function start() {
         $('garminSignedOut').classList.add('d-none');
-        await Promise.all([loadConnection(), loadList()]);
+        await Promise.all([loadConnection(), loadNotes()]);
+        await loadList();
         const id = new URLSearchParams(window.location.search).get('review');
         const hit = id && state.items.find(i => i.id === id && i.status === 'review');
         if (hit && hit.kind === 'cardio') showReview({ mode: 'activity', activityId: id });
@@ -273,6 +357,7 @@
         $('garminSignedOut').classList.remove('d-none');
         $('garminList').innerHTML = '';
         $('garminSyncBtn').classList.add('d-none');
+        $('garminNotesCard').classList.add('d-none');
     }
 
     function init() {
@@ -286,6 +371,8 @@
         $('garminSyncBtn').addEventListener('click', sync);
         $('garminUploadBtn').addEventListener('click', () => showReview({ mode: 'upload' }));
         $('garminDismissAll').addEventListener('click', dismissAll);
+        $('garminNoteSave').addEventListener('click', saveNote);
+        $('garminNoteDate').addEventListener('change', () => { state.noteDateTouched = true; showNote(); });
 
         window.addEventListener('authStateChanged', e => {
             if (e.detail && e.detail.isAuthenticated) { start(); } else { signedOut(); }
@@ -299,6 +386,7 @@
             state.items = items;
             state.connection = connection || null;
             renderList();
+            renderNotes();
         },
     };
 

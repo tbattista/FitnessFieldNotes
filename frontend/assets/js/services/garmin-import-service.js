@@ -2,7 +2,7 @@
  * Garmin Import Service
  * API calls for importing Garmin watch activities (.fit / Garmin Connect .zip).
  * Backend: backend/api/garmin.py
- * @version 2.0.0
+ * @version 2.1.0
  */
 
 window.garminImportService = {
@@ -145,6 +145,26 @@ window.garminImportService = {
 
     dismissAll() {
         return this._json('POST', '/api/v3/garmin/activities/dismiss-all', undefined, 'Could not dismiss them.');
+    },
+
+    // ── Workout notes ───────────────────────────────────────────────────
+
+    /** { notes: [{ date: 'YYYY-MM-DD', text, updated_at }], matching_available } newest first. */
+    listNotes() {
+        return this._json('GET', '/api/v3/garmin/notes', undefined, 'Could not load your notes.');
+    },
+
+    /** Save what you did on a day, in your own words. Empty text deletes the notes. */
+    saveNote(date, text) {
+        return this._json('PUT', `/api/v3/garmin/notes/${encodeURIComponent(date)}`, { text },
+            'Could not save your notes.');
+    },
+
+    /** Local calendar date (YYYY-MM-DD) of a moment: the day a workout's notes are filed under. */
+    localDate(when) {
+        const d = when ? new Date(when) : new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     },
 
     /** Plain-language summary of a sync result. */

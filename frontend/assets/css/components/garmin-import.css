@@ -167,3 +167,20 @@
   gap: 0.15rem 0.75rem;
   padding: 0.2rem 0;
 }
+
+/* ── Workout notes (matched to the watch's sets) ────────────────────────── */
+
+.garmin-note-date {
+  width: 10.5rem !important;
+  min-width: 0 !important;
+  flex: 0 0 auto;
+}
+
+.gsl-notes {
+  border-left: 3px solid var(--bs-success);
+}
+
+#garminNoteStatus,
+#gslNotesStatus {
+  flex: 1 1 14rem;
+}

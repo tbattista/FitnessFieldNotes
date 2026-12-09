@@ -23,6 +23,7 @@ from ...models.garmin import (
 from ...models.session import SetDetail
 from . import import_service as imp
 from . import matching
+from . import notes as workout_notes
 from .exercise_mapper import apply_mappings, normalize
 from .import_service import GarminImportError
 
@@ -64,7 +65,7 @@ def match_set(item: Dict[str, Any], template_names: List[str]) -> Optional[str]:
     """Workout exercise for a set: by its name, or by the watch's own label when
     the name is only a guess (not one the user saved or already uses)."""
     hit = template_match(item.get("exercise_name") or "", template_names)
-    if not hit and item.get("name_source") not in ("saved", "exact"):
+    if not hit and item.get("name_source") not in ("saved", "exact", "notes"):
         hit = template_match(item.get("garmin_label") or "", template_names)
     return hit
 
@@ -115,7 +116,10 @@ def _timeline(activity: ParsedGarminActivity):
 
 
 async def build(user_id: str, activity: ParsedGarminActivity, pending_id: Optional[str] = None,
-                weight_unit: Optional[str] = None) -> GarminSetLog:
+                weight_unit: Optional[str] = None, tz_offset_minutes: Optional[int] = None,
+                notes: Optional[str] = None) -> GarminSetLog:
+    """The activity as an editable set log. The day's workout notes (or `notes`, when
+    given) are matched to the watch's sets first: see notes.py."""
     if activity.kind not in matching.SET_KINDS:
         raise GarminImportError("Only strength and HIIT activities have sets to edit.")
     sets = _timeline(activity)
@@ -176,11 +180,15 @@ async def build(user_id: str, activity: ParsedGarminActivity, pending_id: Option
         })
     items.sort(key=lambda it: (it["started_at"] is None, it["started_at"] or ""))
 
+    # What the user wrote about this workout decides the names, and which sets count.
+    note_info = await workout_notes.match(user_id, activity.external_id, activity.started_at, items, known, unit,
+                                          tz_offset_minutes, notes)
+
     options = await _workout_options(user_id, [it for it in items if it["type"] == "set" and it["included"]])
     target = options[0]["id"] if options and options[0]["score"] >= SUGGEST_MIN_SCORE else None
     return GarminSetLog(
         activity=activity, pending_id=pending_id, weight_unit=unit, items=items, workout_options=options,
-        target_id=target, known_exercises=known,
+        target_id=target, known_exercises=known, notes=note_info,
         workout_name=f"Garmin {activity.name} {activity.started_at:%b} {activity.started_at.day}",
     )
 

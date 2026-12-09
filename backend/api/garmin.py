@@ -20,13 +20,14 @@ from ..models.garmin import (
     GarminImportPreview,
     GarminImportResult,
     GarminLogSetsRequest,
+    GarminNoteUpdate,
     GarminSetLog,
     GarminSetLogRequest,
     GarminSyncResult,
     GarminUndoRequest,
 )
 from ..services.firebase_service import firebase_service
-from ..services.garmin import import_service, set_log, sync_service
+from ..services.garmin import import_service, notes, set_log, sync_service
 from ..services.garmin.secret_box import SecretBoxError
 from ..services.garmin.fit_parser import MAX_FIT_BYTES, FitParseError
 
@@ -85,7 +86,8 @@ async def open_set_log(req: GarminSetLogRequest, current_user: Dict[str, Any] = 
             if not req.pending_id:
                 raise HTTPException(status_code=400, detail="Give an activity or a Garmin activity ID")
             activity = await sync_service.load_activity(user_id, req.pending_id)
-        return await set_log.build(user_id, activity, req.pending_id, req.weight_unit)
+        return await set_log.build(user_id, activity, req.pending_id, req.weight_unit,
+                                   req.tz_offset_minutes, req.notes)
     except import_service.GarminImportError as e:
         _raise(e)
 
@@ -137,6 +139,24 @@ async def get_exercise_map(current_user: Dict[str, Any] = Depends(get_current_us
 async def put_exercise_map(req: GarminExerciseMapUpdate, current_user: Dict[str, Any] = Depends(get_current_user)):
     user_id = _require(current_user)
     return {"mappings": await import_service.save_exercise_map(user_id, req.mappings)}
+
+
+# ── Workout notes (matched to the watch's sets when a set log opens) ─────────
+
+@router.get("/notes")
+async def get_notes(current_user: Dict[str, Any] = Depends(get_current_user)):
+    user_id = _require(current_user)
+    return {"notes": await notes.list_notes(user_id), "matching_available": notes.is_available()}
+
+
+@router.put("/notes/{date}")
+async def put_note(date: str, req: GarminNoteUpdate, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Save what the user did on a day, in their own words. Empty text deletes the notes."""
+    user_id = _require(current_user)
+    try:
+        return {"note": await notes.save_note(user_id, date, req.text)}
+    except import_service.GarminImportError as e:
+        _raise(e)
 
 
 # ── Personal API key sync (owner only: Garmin's Personal API terms) ─────────

@@ -134,7 +134,8 @@ async function gotoAfterAuthCheck(page, path) {
  * Open the Garmin page with mocked API and start it as if signed in.
  * Returns a log of mutating requests.
  */
-async function openGarminPage(page, { items = ITEMS, connection = CONNECTED, preview = strengthPreview() } = {}) {
+async function openGarminPage(page, { items = ITEMS, connection = CONNECTED, preview = strengthPreview(),
+                                      notes = [], log = setLog() } = {}) {
     const calls = [];
     let current = items.map(i => ({ ...i }));
     await page.route('**/api/v3/garmin/connection', route => json(route, connection));
@@ -153,9 +154,20 @@ async function openGarminPage(page, { items = ITEMS, connection = CONNECTED, pre
         current = current.map(i => (i.id === id ? { ...i, status: body.status } : i));
         return json(route, current.find(i => i.id === id));
     });
+    const saved = notes.map(n => ({ ...n }));
+    await page.route('**/api/v3/garmin/notes', route => json(route, { notes: saved, matching_available: true }));
+    await page.route('**/api/v3/garmin/notes/*', route => {
+        const date = route.request().url().split('/notes/')[1];
+        const text = route.request().postDataJSON().text;
+        calls.push(['note', date, text]);
+        const rest = saved.filter(n => n.date !== date);
+        saved.splice(0, saved.length, ...rest, ...(text ? [{ date, text }] : []));
+        return json(route, { note: text ? { date, text } : null });
+    });
     await page.route('**/api/v3/garmin/import/set-log', route => {
-        calls.push(['set-log', route.request().postDataJSON()]);
-        return json(route, setLog());
+        const body = route.request().postDataJSON();
+        calls.push(['set-log', body]);
+        return json(route, typeof log === 'function' ? log(body) : log);
     });
     await page.route('**/api/v3/garmin/import/set-log/session/*', route =>
         json(route, setLog({ session_id: 's-9', pending_id: null, workout_options: [], target_id: null,
@@ -349,7 +361,7 @@ test.describe('Garmin set log', () => {
 
     test('shows every set in time order, matched to the suggested workout', async ({ page }) => {
         const calls = await openSetLog(page);
-        expect(calls.find(c => c[0] === 'set-log')[1]).toEqual({ activity: null, pending_id: '25137407059' });
+        expect(calls.find(c => c[0] === 'set-log')[1]).toMatchObject({ activity: null, pending_id: '25137407059' });
         await expect(page.locator('#gslStats')).toContainText('5 of 6 sets included');
 
         // Cards follow the workout's time order; the same exercise later is its own card.
@@ -539,6 +551,130 @@ test.describe('Garmin set log', () => {
         await expect(page.locator('#gslError')).toHaveText('The watch recorded no sets for this activity.');
         await page.locator('#gslBack').click();
         await expect(page.locator('#garminListView')).toBeVisible();
+    });
+});
+
+// ── Workout notes ─────────────────────────────────────────────────────────
+
+const NOTE = 'squats 4 sets 10 reps, leg press 3 sets of 10, walking lunges up and down the track 3 times';
+
+/** The set log as the server returns it once the notes are matched (see backend/services/garmin/notes.py). */
+function matchedLog(text = NOTE) {
+    const note = { name_source: 'notes' };
+    return setLog({
+        items: [
+            setItem(0, 'squat', 'Squat', 'Squats', 'notes', 10, 60),
+            setItem(1, 'unknown', 'Unknown', 'Squats', 'notes', 10, null,
+                    { duration_s: 3, accidental: true, from_notes: true }),          // caught late, but a real set
+            setItem(2, 'squat', 'Squat', 'Squats', 'neighbor', null, null,
+                    { duration_s: 2, accidental: true, included: false, note_flag: 'extra' }),   // stray
+            setItem(3, 'bench_press', 'Bench Press', 'Leg Press', 'notes', 10, null),
+            setItem(4, 'bench_press', 'Bench Press', 'Leg Press', 'notes', 11, null),
+            { ...setItem(5, null, null, 'Leg Press', 'notes', 10, null), id: 'note-1-0', started_at: null,
+              added: true, from_notes: true, ...note },
+            { ...setItem(6, null, null, 'Walking Lunges', 'notes', null, null), id: 'note-2-0', started_at: null,
+              duration_s: null, added: true, from_notes: true },
+        ],
+        workout_options: [], target_id: null,
+        notes: { date: '2026-11-18', text, status: 'matched', message: '',
+                 summary: { exercises: 3, matched: 4, added: 2, left_out: 1, not_recorded: ['Walking Lunges'] } },
+    });
+}
+
+test.describe('Garmin workout notes', () => {
+
+    test('notes typed on the Garmin page are saved for the workout waiting for review', async ({ page }) => {
+        const calls = await openGarminPage(page);
+        const day = await page.evaluate(when => window.garminImportService.localDate(when), START);
+
+        // The box is ready for the strength workout that still needs notes.
+        await expect(page.locator('#garminNoteDate')).toHaveValue(day);
+        await expect(page.locator('#garminNoteStatus')).toContainText('Goes with Strength');
+        await expect(page.locator('.garmin-note-badge')).toHaveCount(0);
+
+        await page.locator('#garminNoteText').fill(NOTE);
+        await page.locator('#garminNoteSave').click();
+        await expect(page.locator('[data-garmin-item="25137407059"] .garmin-note-badge')).toHaveText(/Notes ready/);
+        expect(calls.find(c => c[0] === 'note')).toEqual(['note', day, NOTE]);
+        await expect(page.locator('#garminNoteText')).toHaveValue(NOTE);
+
+        // Another day has its own notes; clearing the text removes them.
+        await page.locator('#garminNoteDate').fill('2026-11-10');
+        await expect(page.locator('#garminNoteText')).toHaveValue('');
+        await expect(page.locator('#garminNoteStatus')).toContainText('No Garmin workout');
+        await page.locator('#garminNoteDate').fill(day);
+        await expect(page.locator('#garminNoteText')).toHaveValue(NOTE);
+        await page.locator('#garminNoteText').fill('');
+        await page.locator('#garminNoteSave').click();
+        await expect(page.locator('.garmin-note-badge')).toHaveCount(0);
+        expect(calls.filter(c => c[0] === 'note').pop()).toEqual(['note', day, '']);
+    });
+
+    test('the set log opens already matched to the notes, and stays editable', async ({ page }) => {
+        const calls = await openGarminPage(page, { log: matchedLog() });
+        await page.locator('[data-garmin-item="25137407059"] [data-act="review"]').click();
+        await expect(page.locator('#garminSetLog')).toBeVisible();
+        expect(calls.find(c => c[0] === 'set-log')[1].tz_offset_minutes)
+            .toBe(await page.evaluate(() => new Date().getTimezoneOffset()));
+
+        await expect(page.locator('#gslNotes')).toHaveValue(NOTE);
+        await expect(page.locator('#gslNotesStatus')).toHaveText(
+            'Matched to your notes: 4 watch sets matched to 3 exercises, 2 sets the watch missed added, '
+            + '1 stray set left out. Check it over and fix anything below.');
+
+        // Names come from the notes (the watch thought leg press was bench), with no "check name" warning.
+        expect(await cardNames(page)).toEqual(['Squats', 'Leg Press', 'Walking Lunges']);
+        await expect(page.locator('.gsl-card', { hasText: 'Check name' })).toHaveCount(0);
+        await expect(page.locator('[data-set="set-1"]')).toContainText('Counted from your notes');
+        await expect(page.locator('[data-set="set-1"] .gsl-reps')).toHaveValue('10');
+        await expect(page.locator('[data-set="set-2"]')).toContainText('Not in your notes');
+        await expect(page.locator('[data-set="set-2"]')).toHaveClass(/gsl-excluded/);
+        await expect(page.locator('[data-set="note-1-0"]')).toContainText('From your notes');
+        await expect(page.locator('#gslStats')).toContainText('6 of 7 sets included');
+
+        // Still a normal set log: put the stray set back, then save.
+        await page.locator('[data-set="set-2"] [data-act="set-include"]').click();
+        await expect(page.locator('#gslStats')).toContainText('7 of 7 sets included');
+        await page.locator('#gslSave').click();
+        await expect(page.locator('#garminListView')).toBeVisible();
+        const sent = calls.find(c => c[0] === 'log-sets')[1];
+        expect(sent.items.filter(i => i.included).map(i => i.exercise_name)).toEqual(
+            ['Squats', 'Squats', 'Squats', 'Leg Press', 'Leg Press', 'Leg Press', 'Walking Lunges']);
+    });
+
+    test('notes can be typed in the set log and matched there', async ({ page }) => {
+        const calls = await openGarminPage(page, {
+            log: body => (body.notes ? matchedLog(body.notes) : setLog({
+                notes: { date: '2026-11-18', text: '', status: 'none', message: '', summary: null } })),
+        });
+        await page.locator('[data-garmin-item="25137407059"] [data-act="review"]').click();
+        await expect(page.locator('#gslNotesStatus')).toContainText('Type what you did');
+        expect(await cardNames(page)).toEqual(['Dumbbell Bench Press', 'Push Up', 'Dumbbell Bench Press']);
+
+        await page.locator('#gslNotes').fill('squats, leg press, lunges on the track');
+        await page.locator('#gslNotesMatch').click();
+        await expect(page.locator('#gslNotesStatus')).toContainText('Matched to your notes');
+        expect(await cardNames(page)).toEqual(['Squats', 'Leg Press', 'Walking Lunges']);
+        await expect(page.locator('#gslNotes')).toHaveValue('squats, leg press, lunges on the track');
+        const again = calls.filter(c => c[0] === 'set-log').pop()[1];
+        expect(again).toMatchObject({ notes: 'squats, leg press, lunges on the track', pending_id: '25137407059' });
+        expect(again.activity.external_id).toBe('garmin:123:1795040846');
+
+        // After editing the sets, matching again asks first (it starts over from the watch data).
+        await page.locator('[data-set="set-0"] .gsl-reps').fill('12');
+        await page.locator('#gslNotesMatch').click();
+        await expect(page.locator('.modal.show')).toContainText('Match again?');
+    });
+
+    test('when the notes cannot be matched the watch data is shown with the reason', async ({ page }) => {
+        await openGarminPage(page, { log: setLog({ notes: {
+            date: '2026-11-18', text: NOTE, status: 'error', summary: null,
+            message: "Couldn't match your notes this time. The watch data is shown as recorded." } }) });
+        await page.locator('[data-garmin-item="25137407059"] [data-act="review"]').click();
+        await expect(page.locator('#gslNotesStatus')).toHaveText(
+            "Couldn't match your notes this time. The watch data is shown as recorded.");
+        await expect(page.locator('#gslNotesMatch')).toHaveText(/Match sets to notes/);
+        await expect(page.locator('#gslStats')).toContainText('5 of 6 sets included');
     });
 });
 

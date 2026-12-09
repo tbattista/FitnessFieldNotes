@@ -6,18 +6,23 @@
  * move sets and cards; match the session to a workout (planned vs actual) or
  * save it as a new one. Also reopens imported sessions for corrections.
  *
+ * Your notes: what you typed about the workout (on the Garmin page, or here) is
+ * matched to the watch's sets by the server before the log is shown: names come
+ * from the notes, sets the watch missed are added, stray ones are left out.
+ *
  *   window.garminSetLog.mount(container, {
  *       pendingId | activity | sessionId, onClose(changed), onMerge() })
  *
  * Backend: POST /api/v3/garmin/import/set-log, GET .../set-log/session/{id},
  * POST .../log-sets (backend/services/garmin/set_log.py).
- * @version 1.1.0
+ * @version 1.2.0
  */
 (function () {
     'use strict';
 
     const KG_TO_LB = 2.20462;
     const DRAFT_PREFIX = 'ffn_garmin_setlog_';
+    const CONFIRMED = ['saved', 'exact', 'notes'];   // name sources that aren't just the watch's guess
     let st = null;   // state of the mounted editor
 
     // ── helpers ────────────────────────────────────────────────────────────
@@ -78,7 +83,7 @@
         if (t) {
             const names = t.exercises.map(e => e.name);
             let hit = templateMatch(item.exercise_name, names);
-            if (!hit && item.name_source !== 'saved' && item.name_source !== 'exact') {
+            if (!hit && !CONFIRMED.includes(item.name_source)) {
                 hit = templateMatch(item.garmin_label, names);
             }
             if (hit) return hit;
@@ -201,9 +206,19 @@
         if (i.avg_heart_rate) meta.push(`${i.avg_heart_rate} bpm`);
         const guess = i.garmin_label && norm(i.garmin_label) !== norm(nameOf(i))
             ? `<span class="badge bg-label-secondary" title="What the watch thought this set was">Garmin: ${esc(i.garmin_label)}</span>` : '';
-        const flag = i.accidental
-            ? '<span class="badge bg-label-warning" title="No reps and only a few seconds">Looks accidental</span>' : '';
-        const added = i.added ? '<span class="badge bg-label-info">Added</span>' : '';
+        let flag = '';
+        if (i.note_flag === 'extra') {
+            flag = '<span class="badge bg-label-warning" title="Your notes don\'t account for this set">Not in your notes</span>';
+        } else if (i.accidental && i.name_source === 'notes') {
+            flag = '<span class="badge bg-label-primary" title="The watch only caught a few seconds, but your notes call for a set here">Counted from your notes</span>';
+        } else if (i.accidental) {
+            flag = '<span class="badge bg-label-warning" title="No reps and only a few seconds">Looks accidental</span>';
+        }
+        const added = i.added
+            ? (i.from_notes && i.name_source === 'notes'
+                ? '<span class="badge bg-label-primary" title="In your notes, but the watch didn\'t record it">From your notes</span>'
+                : '<span class="badge bg-label-info">Added</span>')
+            : '';
         const renaming = st.renamingSet === i.id;
         return `
           <div class="gsl-set ${i.included ? '' : 'gsl-excluded'}" data-set="${esc(i.id)}">
@@ -270,8 +285,7 @@
             plan = p ? `<span class="badge bg-label-success gsl-plan">Planned ${esc(plannedText(p))}</span>`
                 : `<span class="badge bg-label-secondary gsl-plan">Not in ${esc(t.name)}</span>`;
         }
-        const guessed = card.entries.every(e => !e.item.edited && e.item.name_source !== 'saved'
-            && e.item.name_source !== 'exact') && !(t && t.exercises.some(e => norm(e.name) === norm(card.name)));
+        const guessed = card.entries.every(e => !e.item.edited && !CONFIRMED.includes(e.item.name_source)) && !(t && t.exercises.some(e => norm(e.name) === norm(card.name)));
         return `
           <div class="card gsl-card mb-2" data-card="${cardIndex}" data-first="${first.index}">
             <div class="card-body py-2">
@@ -292,6 +306,70 @@
               <button type="button" class="btn btn-sm btn-link px-0" data-act="add-set"><i class="bx bx-plus"></i> Add set</button>
             </div>
           </div>`;
+    }
+
+    // ── your notes ─────────────────────────────────────────────────────────
+
+    function plural(n, word) {
+        return `${n} ${word}${n === 1 ? '' : 's'}`;
+    }
+
+    /** What matching the notes did, in a sentence. */
+    function notesStatus() {
+        const n = st.log.notes || {};
+        const s = n.summary;
+        if (n.status === 'matched' && s) {
+            const bits = [`${plural(s.matched, 'watch set')} matched to ${plural(s.exercises, 'exercise')}`];
+            if (s.added) bits.push(`${plural(s.added, 'set')} the watch missed added`);
+            if (s.left_out) bits.push(`${plural(s.left_out, 'stray set')} left out`);
+            return { cls: 'text-success', text: `Matched to your notes: ${bits.join(', ')}. Check it over and fix anything below.` };
+        }
+        if (n.status === 'error' || n.status === 'unavailable') return { cls: 'text-warning', text: n.message };
+        return { cls: 'text-muted', text: 'Type what you did, any way you like, and the sets below are matched to it.' };
+    }
+
+    function notesHtml() {
+        if (st.log.session_id || !st.log.notes) return '';
+        const status = notesStatus();
+        return `
+          <div class="card gsl-notes mb-3"><div class="card-body py-2">
+            <label class="form-label small mb-1 fw-semibold" for="gslNotes"><i class="bx bx-edit-alt me-1"></i>Your notes</label>
+            <textarea class="form-control form-control-sm" id="gslNotes" rows="2" maxlength="2000"
+                      placeholder="squats 4 sets of 10, leg press 3x10, then walking lunges up and down the track 3 times">${esc(st.notesText)}</textarea>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+              <span class="small ${status.cls}" id="gslNotesStatus" role="status">${esc(status.text)}</span>
+              <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="gslNotesMatch">
+                <i class="bx bx-shuffle me-1"></i>${st.log.notes.status === 'matched' ? 'Match again' : 'Match sets to notes'}</button>
+            </div>
+          </div></div>`;
+    }
+
+    /** Start over from the watch data, matched to the notes as typed (kept for that day). */
+    async function rematch() {
+        const text = (st.notesText || '').trim();
+        const run = async () => {
+            const btn = document.getElementById('gslNotesMatch');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Matching…';
+            try {
+                const log = await api('POST', '/api/v3/garmin/import/set-log', {
+                    activity: st.log.activity, pending_id: st.log.pending_id || null,
+                    tz_offset_minutes: new Date().getTimezoneOffset(), notes: text });
+                clearDraft();
+                load(log);
+            } catch (e) {
+                notify(e.message, 'danger');
+            }
+            render();
+        };
+        const warn = 'Your edits to the sets below are replaced by a fresh match from the watch data.';
+        if (!st.dirty && !st.restored) {
+            run();
+        } else if (window.ffnModalManager && window.ffnModalManager.confirm) {
+            window.ffnModalManager.confirm('Match again?', warn, run, { confirmText: 'Match again', size: 'sm' });
+        } else if (window.confirm(warn)) {
+            run();
+        }
     }
 
     // ── render ─────────────────────────────────────────────────────────────
@@ -352,6 +430,7 @@
               <span>${st.renameOffer.count} more set${st.renameOffer.count === 1 ? ' is' : 's are'} still named “${esc(st.renameOffer.from)}”.</span>
               <button type="button" class="btn btn-sm btn-primary flex-shrink-0" data-act="rename-all">Rename them to “${esc(st.renameOffer.to)}” too</button>
             </div>` : ''}
+          ${notesHtml()}
           <div class="gsl-target card mb-3"><div class="card-body py-2">${targetBlock}</div></div>`;
     }
 
@@ -376,6 +455,8 @@
         document.getElementById('gslSave').onclick = save;
         const merge = document.getElementById('gslMerge');
         if (merge) merge.onclick = () => st.opts.onMerge();
+        const match = document.getElementById('gslNotesMatch');
+        if (match) match.onclick = rematch;
     }
 
     /** After typing in a reps/weight box: refresh the summaries without redrawing (keeps focus). */
@@ -440,6 +521,8 @@
         if (el.id === 'gslWorkoutName') {
             st.workoutName = el.value;
             touch();
+        } else if (el.id === 'gslNotes') {
+            st.notesText = el.value;      // kept across redraws; saved when matched
         } else if (item && el.classList.contains('gsl-reps')) {
             item.reps = el.value === '' ? null : Math.max(0, Math.round(Number(el.value)));
             touch();
@@ -594,18 +677,29 @@
 
     // ── mount ──────────────────────────────────────────────────────────────
 
+    /** Take a set log from the server as the state of the editor. */
+    function load(log) {
+        Object.assign(st, {
+            log, original: JSON.parse(JSON.stringify(log.items)),
+            items: log.items, unit: log.weight_unit, targetId: log.target_id || null,
+            workoutName: log.workout_name || '', keepTemplate: false, renameOffer: null, renamingSet: null,
+            restored: false, dirty: false, saved: false, notesText: (log.notes && log.notes.text) || '',
+        });
+    }
+
     async function mount(container, opts) {
         container.innerHTML = `
           <div class="text-center py-5" id="gslLoading">
             <div class="spinner-border text-primary" role="status"></div>
-            <p class="mt-3 text-muted">Loading every set from the watch…</p>
+            <p class="mt-3 text-muted">Loading every set from the watch and matching your notes…</p>
           </div>`;
         let log;
         try {
             log = opts.sessionId
                 ? await api('GET', `/api/v3/garmin/import/set-log/session/${encodeURIComponent(opts.sessionId)}`)
                 : await api('POST', '/api/v3/garmin/import/set-log',
-                    { activity: opts.activity || null, pending_id: opts.pendingId || null });
+                    { activity: opts.activity || null, pending_id: opts.pendingId || null,
+                      tz_offset_minutes: new Date().getTimezoneOffset() });
         } catch (e) {
             container.innerHTML = `
               <div class="alert alert-danger small" id="gslError">${esc(e.message)}</div>
@@ -613,12 +707,8 @@
             document.getElementById('gslBack').onclick = () => opts.onClose && opts.onClose(false);
             return;
         }
-        st = {
-            host: container, opts: opts || {}, log, original: JSON.parse(JSON.stringify(log.items)),
-            items: log.items, unit: log.weight_unit, targetId: log.target_id || null,
-            workoutName: log.workout_name || '', keepTemplate: false, renameOffer: null, renamingSet: null,
-            restored: false, dirty: false, saved: false,
-        };
+        st = { host: container, opts: opts || {} };
+        load(log);
         const draft = loadDraft();
         if (draft) {
             st.items = draft.items;

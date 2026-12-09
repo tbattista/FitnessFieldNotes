@@ -49,7 +49,7 @@
     <!-- Navbar CSS -->
     <link rel="stylesheet" href="/static/assets/css/navbar-custom.css" />
     <link rel="stylesheet" href="/static/assets/css/global-log-fab.css" />
-    <link rel="stylesheet" href="/static/assets/css/components/garmin-import.css?v=3.0.1" />
+    <link rel="stylesheet" href="/static/assets/css/components/garmin-import.css?v=3.1.0" />
 
     <!-- Helpers -->
     <script src="/static/assets/vendor/js/helpers.js"></script>
@@ -116,6 +116,23 @@
 
               <!-- List view -->
               <div id="garminListView">
+                <!-- Workout notes: matched to the watch's sets when that day's workout is reviewed -->
+                <div class="card mb-3 d-none" id="garminNotesCard">
+                  <div class="card-body py-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                      <label class="fw-semibold mb-0" for="garminNoteText"><i class="bx bx-edit-alt me-1"></i>What did you do?</label>
+                      <input type="date" class="form-control form-control-sm garmin-note-date" id="garminNoteDate"
+                             aria-label="Workout date">
+                    </div>
+                    <textarea class="form-control" id="garminNoteText" rows="3" maxlength="2000"
+                              placeholder="Type it any way you like. For example: squats 4 sets of 10, leg press 3x10, leg curl machine 3x10, then walking lunges up and down the track 3 times"></textarea>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                      <span class="small text-muted" id="garminNoteStatus" role="status"></span>
+                      <button type="button" class="btn btn-sm btn-primary flex-shrink-0" id="garminNoteSave">Save notes</button>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                   <ul class="nav nav-pills garmin-filters" id="garminFilters" role="tablist">
                     <li class="nav-item"><button class="nav-link active" data-filter="review" type="button">To review <span class="badge rounded-pill bg-label-primary ms-1" id="garminCountReview">0</span></button></li>
@@ -189,9 +206,9 @@
     <script src="/static/assets/js/components/modal-manager.js"></script>
 
     <!-- Garmin -->
-    <script src="/static/assets/js/services/garmin-import-service.js?v=2.3.0"></script>
+    <script src="/static/assets/js/services/garmin-import-service.js?v=2.4.0"></script>
     <script src="/static/assets/js/components/garmin-import-review.js?v=2.3.0"></script>
-    <script src="/static/assets/js/components/garmin-set-log.js?v=1.1.0"></script>
-    <script src="/static/assets/js/pages/garmin-page.js?v=2.0.0"></script>
+    <script src="/static/assets/js/components/garmin-set-log.js?v=1.2.0"></script>
+    <script src="/static/assets/js/pages/garmin-page.js?v=2.1.0"></script>
   </body>
 </html>

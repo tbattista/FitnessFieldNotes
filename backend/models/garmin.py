@@ -137,6 +137,14 @@ class GarminSetLogRequest(BaseModel):
     activity: Optional[ParsedGarminActivity] = None
     pending_id: Optional[str] = Field(None, description="Garmin activity ID from the Garmin page")
     weight_unit: Optional[Literal["lbs", "kg"]] = None
+    tz_offset_minutes: Optional[int] = Field(
+        None, ge=-840, le=840, description="Browser's Date.getTimezoneOffset(), to find the notes for the workout's day")
+    notes: Optional[str] = Field(
+        None, max_length=2000, description="Match the sets to these notes, and keep them as that day's notes")
+
+
+class GarminNoteUpdate(BaseModel):
+    text: str = Field("", max_length=2000, description="What the user did, in their own words; empty deletes")
 
 
 class GarminSetLog(BaseModel):
@@ -156,6 +164,10 @@ class GarminSetLog(BaseModel):
     target_id: Optional[str] = Field(None, description="Suggested (or stored) workout; None = new workout")
     workout_name: str = ""
     known_exercises: List[str] = Field(default_factory=list)
+    notes: Optional[Dict[str, Any]] = Field(
+        None, description="The day's workout notes and how they were matched to the sets: {date, text, "
+                          "status: matched|none|unavailable|error, message, summary: {exercises, matched, added, "
+                          "left_out, not_recorded}}. None when reopening an imported session.")
 
 
 class GarminLogSetsRequest(BaseModel):

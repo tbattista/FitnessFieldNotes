@@ -8,6 +8,7 @@ Firestore stand-in. Fixtures are synthetic FIT files (tests/garmin_fit_builder.p
 
 import asyncio
 import io
+import json
 import sys
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -25,7 +26,7 @@ from backend.models.garmin import (  # noqa: E402
     GarminLogSetsRequest,
 )
 from backend.services.firestore_session_ops import _is_before  # noqa: E402
-from backend.services.garmin import import_service, matching, set_log  # noqa: E402
+from backend.services.garmin import import_service, matching, notes, set_log  # noqa: E402
 from backend.services.garmin.exercise_mapper import apply_mappings  # noqa: E402
 from backend.services.garmin.fit_parser import FitParseError, parse_activity  # noqa: E402
 
@@ -491,6 +492,131 @@ def test_log_sets_includes_nearby_cardio_and_validates():
             raise AssertionError("expected validation error")
         except import_service.GarminImportError:
             pass
+
+
+# ── workout notes matched to the watch's sets ────────────────────────────────
+
+# Leg day as the watch saw it: squats (one only caught for 3 seconds), a stray
+# press during a rest, leg press with a set never recorded, nothing for lunges.
+LEG_DAY_SETS = [
+    dict(category=28, reps=10, weight_kg=60, duration_s=45), dict(set_type="rest", duration_s=90),
+    dict(category=28, reps=10, weight_kg=60, duration_s=45), dict(set_type="rest", duration_s=90),
+    dict(category=65534, reps=0, duration_s=3), dict(set_type="rest", duration_s=90),            # s2: real, caught late
+    dict(category=28, reps=9, weight_kg=60, duration_s=45), dict(set_type="rest", duration_s=40),
+    dict(category=65534, reps=0, duration_s=2), dict(set_type="rest", duration_s=60),            # s4: stray
+    dict(category=0, reps=10, duration_s=40), dict(set_type="rest", duration_s=90),              # watch says bench
+    dict(category=0, reps=11, duration_s=40),
+]
+LEG_DAY_NOTE = "squats 4 sets 10 reps, then leg press 3 sets of 10 at 180, then walking lunges up and down the track 3 times"
+LEG_DAY_PLAN = {
+    "exercises": [
+        {"name": "squats", "sets": 4, "reps": 10, "weight": None, "set_ids": ["set-0", "set-1", "set-2", "set-3"]},
+        {"name": "Leg Press", "sets": 3, "reps": 10, "weight": 180, "set_ids": ["set-5", "set-6", "set-0", "set-99"]},
+        {"name": "Walking Lunges", "sets": 3, "reps": None, "weight": None, "set_ids": []},
+    ],
+    "ignore_set_ids": ["set-4", "set-5"],
+}
+
+
+def with_model(plan):
+    """Stand in for the AI model; returns the list of messages it was sent."""
+    seen = []
+
+    def fake(system, message):
+        seen.append(message)
+        if isinstance(plan, Exception):
+            raise plan
+        return json.dumps(plan)
+    notes._generate = fake
+    notes.ai_rate_limiter._requests.clear()
+    return seen
+
+
+def test_notes_are_matched_to_the_watch_sets_before_review():
+    fresh_service()
+    seen = with_model(LEG_DAY_PLAN)
+    add_workout(import_service.fds, "Leg Day", ["Squats", "Leg Press"])
+    run(notes.save_note(UID, "2026-11-18", LEG_DAY_NOTE))
+    log = open_log(sets=LEG_DAY_SETS)
+
+    assert log.notes["status"] == "matched" and log.notes["text"] == LEG_DAY_NOTE
+    assert log.notes["summary"] == {"exercises": 3, "matched": 6, "added": 4, "left_out": 0,
+                                    "not_recorded": ["Walking Lunges"]}
+    rows = [(i["id"], i["exercise_name"], i["reps"], i["weight"], i["included"]) for i in log.items]
+    assert rows == [
+        ("set-0", "Squats", 10, 132.5, True), ("set-1", "Squats", 10, 132.5, True),
+        ("set-2", "Squats", 10, None, True),          # caught for 3 seconds: kept, reps from the notes
+        ("set-3", "Squats", 9, 132.5, True),          # the watch's own count is kept
+        ("set-4", "Barbell Full Squat", None, None, False),   # stray press: stays in the list, left out
+        ("set-5", "Leg Press", 10, 180, True),        # watch guessed bench; an assigned set is never ignored
+        ("set-6", "Leg Press", 11, 180, True),
+        ("note-1-0", "Leg Press", 10, 180, True),     # the set the watch never recorded
+        ("note-2-0", "Walking Lunges", None, None, True), ("note-2-1", "Walking Lunges", None, None, True),
+        ("note-2-2", "Walking Lunges", None, None, True),
+    ]
+    by_id = {i["id"]: i for i in log.items}
+    assert by_id["set-0"]["name_source"] == "notes" and by_id["set-4"]["note_flag"] == "extra"
+    assert by_id["note-1-0"]["added"] and by_id["note-1-0"]["started_at"] is None
+    assert log.target_id and log.workout_options[0]["name"] == "Leg Day"      # names from the notes find the workout
+
+    # The model saw the notes, every set and the known names.
+    assert LEG_DAY_NOTE in seen[0] and "set-2 | " in seen[0] and "short" in seen[0] and "Leg Press" in seen[0]
+
+    # Opening it again reuses the stored plan; changed notes ask again.
+    open_log(sets=LEG_DAY_SETS)
+    assert len(seen) == 1
+    run(notes.save_note(UID, "2026-11-18", LEG_DAY_NOTE + " then abs"))
+    open_log(sets=LEG_DAY_SETS)
+    assert len(seen) == 2
+
+    # It saves like any other set log.
+    result = run(set_log.save(UID, GarminLogSetsRequest(activity=log.activity, items=log.items,
+                                                        target_id=log.target_id)))
+    session = import_service.fds._col(UID, "workout_sessions").document(result.session_id).get().to_dict()
+    done = {e["exercise_name"]: e["sets_completed"] for e in session["exercises_performed"]}
+    assert done == {"Squats": 4, "Leg Press": 3, "Walking Lunges": 3}
+
+
+def test_notes_typed_in_the_editor_are_kept_for_that_day():
+    fresh_service()
+    with_model({"exercises": [{"name": "Hack Squat", "set_ids": ["set-0", "set-1"]}], "ignore_set_ids": []})
+    preview = run(import_service.build_preview(UID, strength_file(START, LEG_DAY_SETS)))
+    # 22:27 UTC is still Nov 18 in New York (UTC-5), but already Nov 19 in Tokyo.
+    log = run(set_log.build(UID, preview.activity, tz_offset_minutes=300, notes="hack squats"))
+    assert log.notes["date"] == "2026-11-18" and log.notes["status"] == "matched"
+    assert [i["exercise_name"] for i in log.items[:2]] == ["Hack Squat", "Hack Squat"]
+    assert log.items[5]["exercise_name"] != "Hack Squat"          # sets the plan doesn't mention are untouched
+    assert run(notes.list_notes(UID))[0]["text"] == "hack squats"
+    assert notes.local_date(START, -540) == "2026-11-19"
+
+    assert run(notes.save_note(UID, "2026-11-18", "  ")) is None  # empty text deletes
+    assert run(notes.list_notes(UID)) == []
+    for bad in ("11/18/2026", "2026-13-40"):
+        try:
+            run(notes.save_note(UID, bad, "x"))
+            raise AssertionError("expected a date error")
+        except import_service.GarminImportError:
+            pass
+
+
+def test_set_log_opens_as_recorded_when_notes_cannot_be_matched():
+    fresh_service()
+    notes._generate = None
+    plain = [(i["exercise_name"], i["included"]) for i in open_log(sets=LEG_DAY_SETS).items]
+    assert run(set_log.build(UID, strength_activity())).notes["status"] == "none"      # no notes that day
+
+    run(notes.save_note(UID, "2026-11-18", LEG_DAY_NOTE))
+    for model, status in ((RuntimeError("model down"), "error"), ({"nope": 1}, "error"),
+                          ({"exercises": [{"name": "", "set_ids": ["set-0"]}]}, "error")):
+        with_model(model)
+        log = open_log(sets=LEG_DAY_SETS)
+        assert log.notes["status"] == status and log.notes["message"]
+        assert [(i["exercise_name"], i["included"]) for i in log.items] == plain
+
+    notes._generate = None                                                               # no API key configured
+    import os
+    os.environ.pop("GEMINI_API_KEY", None)
+    assert open_log(sets=LEG_DAY_SETS).notes["status"] == "unavailable"
 
 
 def test_set_log_from_activity_cached_without_timeline():

@@ -51,6 +51,13 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // What the user typed about a day's workout, matched to the watch's
+      // sets on import. Backend writes; owner may read.
+      match /garmin_notes/{date} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow write: if false;
+      }
+
       // Garmin page: every synced Garmin activity and its status. Backend
       // writes; owner may read.
       match /garmin_activities/{activityId} {
