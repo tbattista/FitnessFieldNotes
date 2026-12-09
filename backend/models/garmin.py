@@ -143,6 +143,10 @@ class GarminSetLogRequest(BaseModel):
         None, max_length=2000, description="Match the sets to these notes, and keep them as that day's notes")
 
 
+class GarminExerciseCheckRequest(BaseModel):
+    names: List[str] = Field(..., max_length=60, description="Exercise names (or a search typed so far) to look up")
+
+
 class GarminNoteUpdate(BaseModel):
     text: str = Field("", max_length=2000, description="What the user did, in their own words; empty deletes")
 
@@ -168,6 +172,9 @@ class GarminSetLog(BaseModel):
         None, description="The day's workout notes and how they were matched to the sets: {date, text, "
                           "status: matched|none|unavailable|error, message, summary: {exercises, matched, added, "
                           "left_out, not_recorded}}. None when reopening an imported session.")
+    exercise_checks: Dict[str, Dict[str, Any]] = Field(
+        default_factory=dict, description="Exercise name -> {in_db, match, suggestions}: whether it is in the exercise "
+                                          "database, and the closest database exercises when it isn't")
 
 
 class GarminLogSetsRequest(BaseModel):
@@ -192,6 +199,8 @@ class GarminImportResult(BaseModel):
     session_id: Optional[str] = None
     session_type: Optional[Literal["workout", "cardio"]] = None
     message: str = ""
+    added_exercises: List[str] = Field(
+        default_factory=list, description="Exercises that weren't in the database and were added to the user's own")
 
 
 class GarminUndoRequest(BaseModel):

@@ -113,6 +113,9 @@ function setLog(overrides = {}) {
     };
 }
 
+/** What the exercise-database check says about a name that is in the database. */
+const IN_DB = { in_db: true, match: null, suggestions: [] };
+
 function json(route, body, status = 200) {
     return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
@@ -135,7 +138,7 @@ async function gotoAfterAuthCheck(page, path) {
  * Returns a log of mutating requests.
  */
 async function openGarminPage(page, { items = ITEMS, connection = CONNECTED, preview = strengthPreview(),
-                                      notes = [], log = setLog() } = {}) {
+                                      notes = [], log = setLog(), checks = () => IN_DB } = {}) {
     const calls = [];
     let current = items.map(i => ({ ...i }));
     await page.route('**/api/v3/garmin/connection', route => json(route, connection));
@@ -163,6 +166,11 @@ async function openGarminPage(page, { items = ITEMS, connection = CONNECTED, pre
         const rest = saved.filter(n => n.date !== date);
         saved.splice(0, saved.length, ...rest, ...(text ? [{ date, text }] : []));
         return json(route, { note: text ? { date, text } : null });
+    });
+    await page.route('**/api/v3/garmin/exercises/check', route => {
+        const names = route.request().postDataJSON().names;
+        calls.push(['check', names]);
+        return json(route, { results: Object.fromEntries(names.map(n => [n, checks(n)])) });
     });
     await page.route('**/api/v3/garmin/import/set-log', route => {
         const body = route.request().postDataJSON();
@@ -675,6 +683,85 @@ test.describe('Garmin workout notes', () => {
             "Couldn't match your notes this time. The watch data is shown as recorded.");
         await expect(page.locator('#gslNotesMatch')).toHaveText(/Match sets to notes/);
         await expect(page.locator('#gslStats')).toContainText('5 of 6 sets included');
+    });
+});
+
+// ── Exercise database check ───────────────────────────────────────────────
+
+const LUNGE_MATCHES = ['Dumbbell Walking Lunge', 'Barbell Walking Lunge'];
+
+/** The exercise database has squats and leg press, but nothing called "Walking Lunges" or "Sled Drag". */
+function dbCheck(name) {
+    const key = name.toLowerCase();
+    if (key === 'walking lunges') return { in_db: false, match: null, suggestions: LUNGE_MATCHES };
+    if (key === 'sled drag') return { in_db: false, match: null, suggestions: [] };
+    if (key === 'rev') return { in_db: false, match: null, suggestions: ['Dumbbell Reverse Lunge', 'Reverse Crunch'] };
+    if (key === 'zzz') return { in_db: false, match: null, suggestions: [] };
+    return { in_db: true, match: name, suggestions: [] };
+}
+
+function checkedLog() {
+    return { ...matchedLog(), exercise_checks: {
+        Squats: dbCheck('Squats'), 'Leg Press': dbCheck('Leg Press'), 'Walking Lunges': dbCheck('Walking Lunges') } };
+}
+
+test.describe('Garmin exercise database check', () => {
+
+    test('an exercise that is not in the database is called out, with closer matches to pick', async ({ page }) => {
+        const calls = await openGarminPage(page, { log: checkedLog(), checks: dbCheck });
+        await page.locator('[data-garmin-item="25137407059"] [data-act="review"]').click();
+        await expect(page.locator('#garminSetLog')).toBeVisible();
+
+        // Only the exercise that isn't in the database is called out; the server already checked these names.
+        const lunges = page.locator('.gsl-card', { has: page.locator('[data-set="note-2-0"]') });
+        await expect(page.locator('.gsl-newex')).toHaveCount(1);
+        await expect(lunges.locator('.gsl-new-badge')).toHaveText('New exercise');
+        await expect(lunges.locator('.gsl-newex')).toContainText(
+            '“Walking Lunges” isn\'t in your exercise database. It will be added to your exercises when you log this session, or pick a closer match:');
+        await expect(lunges.locator('.gsl-matches .gsl-match')).toHaveText(LUNGE_MATCHES);
+        expect(calls.filter(c => c[0] === 'check')).toHaveLength(0);
+
+        // Picking a closer match renames the exercise and the callout goes away.
+        await lunges.locator('.gsl-match', { hasText: 'Dumbbell Walking Lunge' }).click();
+        expect(await cardNames(page)).toEqual(['Squats', 'Leg Press', 'Dumbbell Walking Lunge']);
+        await expect(page.locator('.gsl-newex')).toHaveCount(0);
+        await expect(page.locator('.gsl-new-badge')).toHaveCount(0);
+
+        await page.locator('#gslSave').click();
+        await expect(page.locator('#garminListView')).toBeVisible();
+        const sent = calls.find(c => c[0] === 'log-sets')[1];
+        expect(sent.items.find(i => i.id === 'note-2-0').exercise_name).toBe('Dumbbell Walking Lunge');
+    });
+
+    test('a renamed exercise is checked, and the database can be searched for a closer match', async ({ page }) => {
+        const calls = await openGarminPage(page, { log: checkedLog(), checks: dbCheck });
+        await page.locator('[data-garmin-item="25137407059"] [data-act="review"]').click();
+        await expect(page.locator('.gsl-newex')).toHaveCount(1);
+
+        // Typing a name the database doesn't have: checked, and called out as new (nothing close to offer).
+        const first = page.locator('.gsl-card').first();
+        await first.locator('.gsl-name').fill('Sled Drag');
+        await first.locator('.gsl-name').blur();
+        await expect(first.locator('.gsl-newex')).toContainText(
+            '“Sled Drag” isn\'t in your exercise database. It will be added to your exercises when you log this session.');
+        await expect(first.locator('.gsl-matches')).toHaveCount(0);
+        expect(calls.filter(c => c[0] === 'check').map(c => c[1])).toEqual([['Sled Drag']]);
+
+        // Search the database from the callout.
+        const lunges = page.locator('.gsl-card', { has: page.locator('[data-set="note-2-0"]') });
+        await lunges.locator('.gsl-ex-search').fill('zzz');
+        await expect(lunges.locator('.gsl-ex-results')).toContainText('Nothing in the exercise database matches “zzz”.');
+        await lunges.locator('.gsl-ex-search').fill('rev');
+        await expect(lunges.locator('.gsl-ex-results .gsl-match')).toHaveText(['Dumbbell Reverse Lunge', 'Reverse Crunch']);
+        await lunges.locator('.gsl-ex-results .gsl-match').first().click();
+        expect(await cardNames(page)).toEqual(['Sled Drag', 'Leg Press', 'Dumbbell Reverse Lunge']);
+        await expect(page.locator('.gsl-newex')).toHaveCount(1);      // only Sled Drag is still new
+
+        // Kept as typed: it is saved under that name (the server adds it to the user's exercises).
+        await page.locator('#gslSave').click();
+        await expect(page.locator('#garminListView')).toBeVisible();
+        const names = calls.find(c => c[0] === 'log-sets')[1].items.filter(i => i.included).map(i => i.exercise_name);
+        expect(names).toEqual(['Sled Drag', 'Sled Drag', 'Leg Press', 'Leg Press', 'Leg Press', 'Dumbbell Reverse Lunge']);
     });
 });
 

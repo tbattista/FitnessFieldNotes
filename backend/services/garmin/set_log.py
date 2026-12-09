@@ -22,7 +22,7 @@ from ...models.garmin import (
 )
 from ...models.session import SetDetail
 from . import import_service as imp
-from . import matching
+from . import exercise_db, matching
 from . import notes as workout_notes
 from .exercise_mapper import apply_mappings, normalize
 from .import_service import GarminImportError
@@ -33,10 +33,7 @@ MAX_WORKOUT_OPTIONS = 50
 
 # ── matching exercise names to a workout ─────────────────────────────────────
 
-def _words(name: str) -> frozenset:
-    """Words of a name with plurals folded ("Push Ups" = "Push Up", but "Press" stays)."""
-    return frozenset(w[:-1] if len(w) > 2 and w.endswith("s") and not w.endswith("ss") else w
-                     for w in normalize(name).split())
+_words = exercise_db.words
 
 
 def template_match(name: str, template_names: List[str]) -> Optional[str]:
@@ -181,14 +178,20 @@ async def build(user_id: str, activity: ParsedGarminActivity, pending_id: Option
     items.sort(key=lambda it: (it["started_at"] is None, it["started_at"] or ""))
 
     # What the user wrote about this workout decides the names, and which sets count.
+    # Names are checked against the exercise database: spelled its way when they're in it.
+    db = exercise_db.index_for(user_id)
     note_info = await workout_notes.match(user_id, activity.external_id, activity.started_at, items, known, unit,
-                                          tz_offset_minutes, notes)
+                                          tz_offset_minutes, notes, db)
+    for it in items:
+        if it["type"] == "set" and it.get("name_source") not in ("saved", "exact"):
+            it["exercise_name"] = db.find(it["exercise_name"]) or it["exercise_name"]
 
     options = await _workout_options(user_id, [it for it in items if it["type"] == "set" and it["included"]])
     target = options[0]["id"] if options and options[0]["score"] >= SUGGEST_MIN_SCORE else None
     return GarminSetLog(
         activity=activity, pending_id=pending_id, weight_unit=unit, items=items, workout_options=options,
         target_id=target, known_exercises=known, notes=note_info,
+        exercise_checks={n: db.check(n) for n in {it["exercise_name"] for it in items if it["type"] == "set"}},
         workout_name=f"Garmin {activity.name} {activity.started_at:%b} {activity.started_at.day}",
     )
 
@@ -210,6 +213,8 @@ async def reopen(user_id: str, session_id: str) -> GarminSetLog:
         activity=activity, session_id=session_id, weight_unit=stored.get("weight_unit") or "lbs",
         items=stored.get("items") or [], workout_options=[], target_id=None,
         workout_name=data.get("workout_name") or "", known_exercises=imp._known_names(workouts, sessions),
+        exercise_checks=exercise_db.check_names(
+            user_id, {it.get("exercise_name") or "" for it in stored.get("items") or [] if it.get("type") == "set"}),
     )
 
 
@@ -329,6 +334,12 @@ def _mappings_from(items: List[Dict[str, Any]]) -> Dict[str, str]:
     return out
 
 
+def _added_text(added: List[str]) -> str:
+    if not added:
+        return ""
+    return f". Added to your exercises: {', '.join(added)}"
+
+
 async def save(user_id: str, req: GarminLogSetsRequest) -> GarminImportResult:
     activity, unit = req.activity, req.weight_unit
     stored_log = {"items": req.items, "weight_unit": unit, "saved_at": datetime.now(timezone.utc)}
@@ -350,8 +361,9 @@ async def save(user_id: str, req: GarminLogSetsRequest) -> GarminImportResult:
             raise GarminImportError("Include at least one set.")
         meta["set_log"] = stored_log
         ref.update({"exercises_performed": [p.model_dump() for p in perfs], "import_meta": meta})
+        added = exercise_db.add_missing(user_id, [p.exercise_name for p in perfs if p.set_details])
         return GarminImportResult(success=True, action="attach", session_id=req.session_id, session_type="workout",
-                                  message="Session updated")
+                                  message="Session updated" + _added_text(added), added_exercises=added)
 
     if await imp.find_duplicate(user_id, activity.external_id):
         raise GarminImportError("This activity was already imported. Open it from the Imported list.", 409)
@@ -400,6 +412,7 @@ async def save(user_id: str, req: GarminLogSetsRequest) -> GarminImportResult:
     ))
     if not session:
         raise GarminImportError("Couldn't save the session.", 500)
+    added = exercise_db.add_missing(user_id, [p.exercise_name for p in perfs if p.set_details])
     return GarminImportResult(success=True, action="attach" if req.target_id else "new", session_id=session.id,
-                              session_type="workout", message=f"Logged to {workout.name}",
-                              linked_activity_ids=linked)
+                              session_type="workout", message=f"Logged to {workout.name}" + _added_text(added),
+                              linked_activity_ids=linked, added_exercises=added)

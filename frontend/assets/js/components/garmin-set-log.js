@@ -286,6 +286,7 @@
                 : `<span class="badge bg-label-secondary gsl-plan">Not in ${esc(t.name)}</span>`;
         }
         const guessed = card.entries.every(e => !e.item.edited && !CONFIRMED.includes(e.item.name_source)) && !(t && t.exercises.some(e => norm(e.name) === norm(card.name)));
+        const isNew = !!newExercise(card.name);
         return `
           <div class="card gsl-card mb-2" data-card="${cardIndex}" data-first="${first.index}">
             <div class="card-body py-2">
@@ -294,6 +295,7 @@
                 <input class="form-control form-control-sm gsl-name flex-grow-1 fw-semibold" list="gslExercises"
                        value="${esc(card.name)}" aria-label="Exercise name" placeholder="Name this exercise">
                 ${guessed ? '<span class="badge bg-label-warning" title="A guess: check the name">Check name</span>' : ''}
+                ${isNew ? '<span class="badge bg-label-info gsl-new-badge" title="Not in your exercise database yet">New exercise</span>' : ''}
                 ${plan}
                 <span class="small text-muted gsl-count">${included.length} set${included.length === 1 ? '' : 's'}</span>
                 ${prev && prev.type === 'set' ? `
@@ -302,10 +304,87 @@
                   <i class="bx bx-merge"></i><span class="d-none d-md-inline"> Same as above</span></button>` : ''}
                 ${moveBtns}
               </div>
+              ${newExerciseHtml(card)}
               ${card.entries.map((e, pos) => setRowHtml(e, pos, card.entries.length)).join('')}
               <button type="button" class="btn btn-sm btn-link px-0" data-act="add-set"><i class="bx bx-plus"></i> Add set</button>
             </div>
           </div>`;
+    }
+
+    // ── exercise database ──────────────────────────────────────────────────
+
+    /** The database check for a name when it says the exercise is new; null when known or not checked yet. */
+    function newExercise(name) {
+        const key = norm(name);
+        const check = key && key !== 'unknown exercise' ? st.checks[key] : null;
+        return check && !check.in_db ? check : null;
+    }
+
+    function chipsHtml(names) {
+        return names.map(n => `<button type="button" class="btn btn-sm btn-outline-primary gsl-match" data-act="use-match" data-name="${esc(n)}">${esc(n)}</button>`).join('');
+    }
+
+    /** Called out on a card whose exercise isn't in the database: it gets added, or pick an existing one. */
+    function newExerciseHtml(card) {
+        const check = newExercise(card.name);
+        if (!check) return '';
+        const when = st.log.session_id ? 'save your changes' : 'log this session';
+        const close = check.suggestions || [];
+        return `
+          <div class="gsl-newex small mb-2" role="note">
+            <div><i class="bx bx-info-circle me-1"></i>“${esc(card.name)}” isn't in your exercise database.
+              It will be added to your exercises when you ${when}${close.length ? ', or pick a closer match:' : '.'}</div>
+            ${close.length ? `<div class="gsl-matches d-flex flex-wrap gap-1 mt-1">${chipsHtml(close)}</div>` : ''}
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+              <input type="search" class="form-control form-control-sm gsl-ex-search" maxlength="100"
+                     placeholder="Search the exercise database" aria-label="Search the exercise database for a closer match">
+            </div>
+            <div class="gsl-ex-results d-flex flex-wrap gap-1 mt-1" aria-live="polite"></div>
+          </div>`;
+    }
+
+    async function checkNames(names) {
+        const data = await api('POST', '/api/v3/garmin/exercises/check', { names });
+        return (data && data.results) || {};
+    }
+
+    /** Look up card names the server hasn't checked yet (renamed or restored ones), then redraw if any is new. */
+    function checkCardNames(list) {
+        const names = [...new Set(list.filter(c => c.type === 'set').map(c => c.name)
+            .filter(n => norm(n) && !(norm(n) in st.checks)))];
+        if (!names.length) return;
+        const mine = st;
+        names.forEach(n => { st.checks[norm(n)] = { in_db: true, pending: true }; });   // asked once, whatever happens
+        checkNames(names).then(results => {
+            if (st !== mine) return;
+            let found = false;
+            Object.keys(results).forEach(n => {
+                st.checks[norm(n)] = results[n];
+                found = found || !results[n].in_db;
+            });
+            if (found && st.host.querySelector('#garminSetLog')) render();
+        }).catch(() => { /* nothing is called out when the database can't be reached */ });
+    }
+
+    let searchTimer = null;
+
+    /** Search the exercise database from a card's callout; results are chips that rename the card. */
+    function searchExercises(input) {
+        const box = input.closest('.gsl-newex').querySelector('.gsl-ex-results');
+        const query = input.value.trim();
+        clearTimeout(searchTimer);
+        if (query.length < 2) { box.innerHTML = ''; return; }
+        searchTimer = setTimeout(async () => {
+            try {
+                const hit = (await checkNames([query]))[query] || {};
+                if (input.value.trim() !== query || !box.isConnected) return;
+                const names = [...new Set([hit.match, ...(hit.suggestions || [])].filter(Boolean))];
+                box.innerHTML = names.length ? chipsHtml(names)
+                    : `<span class="text-muted">Nothing in the exercise database matches “${esc(query)}”.</span>`;
+            } catch (e) {
+                box.innerHTML = `<span class="text-warning">${esc(e.message)}</span>`;
+            }
+        }, 250);
     }
 
     // ── your notes ─────────────────────────────────────────────────────────
@@ -457,6 +536,7 @@
         if (merge) merge.onclick = () => st.opts.onMerge();
         const match = document.getElementById('gslNotesMatch');
         if (match) match.onclick = rematch;
+        checkCardNames(list);
     }
 
     /** After typing in a reps/weight box: refresh the summaries without redrawing (keeps focus). */
@@ -505,14 +585,19 @@
             const card = cardAt(el);
             const name = el.value.trim();
             if (!card || !name || norm(name) === norm(card.name)) { el.value = card ? card.name : ''; return; }
-            const from = card.name;
-            const mine = new Set(card.entries.map(en => en.item.id));
-            rename(card.entries.map(en => en.item), name);
-            const others = st.items.filter(i => i.type === 'set' && !mine.has(i.id) && norm(nameOf(i)) === norm(from));
-            st.renameOffer = others.length ? { from, to: name, count: others.length } : null;
-            touch();
+            renameCard(card, name);
             render();
         }
+    }
+
+    /** Rename every set on a card, and offer the same for sets elsewhere that had the old name. */
+    function renameCard(card, name) {
+        const from = card.name;
+        const mine = new Set(card.entries.map(en => en.item.id));
+        rename(card.entries.map(en => en.item), name);
+        const others = st.items.filter(i => i.type === 'set' && !mine.has(i.id) && norm(nameOf(i)) === norm(from));
+        st.renameOffer = others.length ? { from, to: name, count: others.length } : null;
+        touch();
     }
 
     function onInput(e) {
@@ -523,6 +608,8 @@
             touch();
         } else if (el.id === 'gslNotes') {
             st.notesText = el.value;      // kept across redraws; saved when matched
+        } else if (el.classList.contains('gsl-ex-search')) {
+            searchExercises(el);
         } else if (item && el.classList.contains('gsl-reps')) {
             item.reps = el.value === '' ? null : Math.max(0, Math.round(Number(el.value)));
             touch();
@@ -565,6 +652,10 @@
             rename(st.items.filter(i => i.type === 'set' && norm(nameOf(i)) === norm(from)), to);
             st.renameOffer = null;
             touch();
+        } else if (act === 'use-match' && ci > -1) {
+            // A database exercise picked from the callout: known to be in the database, so no callout after.
+            st.checks[norm(btn.dataset.name)] = { in_db: true, match: btn.dataset.name, suggestions: [] };
+            renameCard(list[ci], btn.dataset.name);
         } else if (act === 'set-exclude' && item) {
             item.included = false;
             touch();
@@ -684,7 +775,9 @@
             items: log.items, unit: log.weight_unit, targetId: log.target_id || null,
             workoutName: log.workout_name || '', keepTemplate: false, renameOffer: null, renamingSet: null,
             restored: false, dirty: false, saved: false, notesText: (log.notes && log.notes.text) || '',
+            checks: {},
         });
+        Object.keys(log.exercise_checks || {}).forEach(n => { st.checks[norm(n)] = log.exercise_checks[n]; });
     }
 
     async function mount(container, opts) {

@@ -15,6 +15,7 @@ from ..models.garmin import (
     GarminConnectionStatus,
     GarminConnectionUpdate,
     GarminConnectRequest,
+    GarminExerciseCheckRequest,
     GarminExerciseMapUpdate,
     GarminImportConfirmRequest,
     GarminImportPreview,
@@ -27,7 +28,7 @@ from ..models.garmin import (
     GarminUndoRequest,
 )
 from ..services.firebase_service import firebase_service
-from ..services.garmin import import_service, notes, set_log, sync_service
+from ..services.garmin import exercise_db, import_service, notes, set_log, sync_service
 from ..services.garmin.secret_box import SecretBoxError
 from ..services.garmin.fit_parser import MAX_FIT_BYTES, FitParseError
 
@@ -139,6 +140,14 @@ async def get_exercise_map(current_user: Dict[str, Any] = Depends(get_current_us
 async def put_exercise_map(req: GarminExerciseMapUpdate, current_user: Dict[str, Any] = Depends(get_current_user)):
     user_id = _require(current_user)
     return {"mappings": await import_service.save_exercise_map(user_id, req.mappings)}
+
+
+@router.post("/exercises/check")
+async def check_exercises(req: GarminExerciseCheckRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Whether each name is in the exercise database (global + the user's own), with the closest
+    database exercises when it isn't. Also serves the editor's "search for a closer match"."""
+    user_id = _require(current_user)
+    return {"results": exercise_db.check_names(user_id, [n[:100] for n in req.names])}
 
 
 # ── Workout notes (matched to the watch's sets when a set log opens) ─────────

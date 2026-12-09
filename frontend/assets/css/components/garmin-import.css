@@ -180,6 +180,22 @@
   border-left: 3px solid var(--bs-success);
 }
 
+/* An exercise that isn't in the exercise database yet */
+.gsl-newex {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--bs-info);
+  border-radius: 0.25rem;
+  background: rgba(var(--bs-info-rgb), 0.08);
+}
+
+.gsl-newex .gsl-ex-search {
+  max-width: 20rem;
+}
+
+.gsl-newex .gsl-match {
+  padding: 0.1rem 0.5rem;
+}
+
 #garminNoteStatus,
 #gslNotesStatus {
   flex: 1 1 14rem;

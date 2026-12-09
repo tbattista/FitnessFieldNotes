@@ -27,7 +27,7 @@ from backend.models.garmin import (  # noqa: E402
     GarminLogSetsRequest,
 )
 from backend.services.firestore_session_ops import _is_before  # noqa: E402
-from backend.services.garmin import import_service, matching, notes, set_log  # noqa: E402
+from backend.services.garmin import exercise_db, import_service, matching, notes, set_log  # noqa: E402
 from backend.services.garmin.exercise_mapper import apply_mappings  # noqa: E402
 from backend.services.garmin.fit_parser import FitParseError, parse_activity  # noqa: E402
 
@@ -54,6 +54,8 @@ def strength_activity():
 def fresh_service():
     fake = FakeFDS()
     import_service.fds = fake
+    exercise_db._load = lambda uid: []        # no exercise database unless a test sets one up
+    exercise_db._create = None
     return fake
 
 
@@ -618,6 +620,74 @@ def test_set_log_opens_as_recorded_when_notes_cannot_be_matched():
     for var in ("GEMINI_API_KEY", "AI_API_KEY", "AI_PROVIDER"):
         os.environ.pop(var, None)
     assert open_log(sets=LEG_DAY_SETS).notes["status"] == "unavailable"
+
+
+# ── names checked against the exercise database ──────────────────────────────
+
+EXERCISE_DB = ["Leg Press", "Barbell Full Squat", "Barbell Front Squat", "Lever Lying Leg Curl", "Lever Seated Leg Curl",
+               "Push Up", "Dumbbell Walking Lunge", "Barbell Bench Press - Medium Grip", "My Hack Squat"]
+
+
+def with_exercise_db(names=EXERCISE_DB):
+    created = []
+    exercise_db._load = lambda uid: list(names) + [n for _, n in created]
+    exercise_db._create = lambda uid, name: created.append((uid, name)) or True
+    return created
+
+
+def test_exercise_db_lookup_and_suggestions():
+    db = exercise_db.Index(EXERCISE_DB)
+    assert db.find("leg press") == "Leg Press" and db.find("Push-Ups") == "Push Up"
+    assert db.find("Leg Curl Machine") is None and db.find("squat") is None
+    assert db.suggest("Leg Curl Machine")[:2] == ["Lever Lying Leg Curl", "Lever Seated Leg Curl"]
+    assert db.suggest("walking lunges") == ["Dumbbell Walking Lunge"]
+    assert db.suggest("ben pre")[0] == "Barbell Bench Press - Medium Grip"         # a search typed so far
+    assert db.check("Leg Curl Machine") == {"in_db": False, "match": None,
+                                            "suggestions": db.suggest("Leg Curl Machine")}
+    assert db.check("leg press") == {"in_db": True, "match": "Leg Press", "suggestions": []}
+    short = db.shortlist("squats 4 sets 10 reps then the leg curl machine and walking lunges 3 times")
+    assert "Leg Press" in short and "Lever Lying Leg Curl" in short and "Dumbbell Walking Lunge" in short
+    assert "Push Up" not in short and "Barbell Bench Press - Medium Grip" not in short
+    # No database to read: nothing is called out as new.
+    assert exercise_db.Index([]).check("Anything") == {"in_db": True, "match": None, "suggestions": []}
+
+
+def test_set_log_names_are_checked_against_the_exercise_db():
+    fresh_service()
+    created = with_exercise_db()
+    seen = with_model({"exercises": [
+        {"name": "squats", "sets": 4, "set_ids": ["set-0", "set-1", "set-2", "set-3"]},
+        {"name": "leg press", "sets": 2, "set_ids": ["set-5", "set-6"]},
+        {"name": "Leg Curl Machine", "sets": 1, "set_ids": []}], "ignore_set_ids": ["set-4"]})
+    run(notes.save_note(UID, "2026-11-18", "squats x4, leg press x2, leg curl machine once"))
+    log = open_log(sets=LEG_DAY_SETS)
+
+    # The model was offered the database exercises that share a word with the notes.
+    offered = json.loads(seen[0].split("EXERCISE DATABASE NAMES:\n")[1])
+    assert "Leg Press" in offered and "Lever Lying Leg Curl" in offered and "Push Up" not in offered
+
+    names = [i["exercise_name"] for i in log.items if i["included"]]
+    assert names == ["Squats"] * 4 + ["Leg Press"] * 2 + ["Leg Curl Machine"]       # database spelling for leg press
+    checks = log.exercise_checks
+    assert checks["Leg Press"]["in_db"] and not checks["Squats"]["in_db"] and not checks["Leg Curl Machine"]["in_db"]
+    assert checks["Squats"]["suggestions"][:2] == ["My Hack Squat", "Barbell Full Squat"]
+    assert checks["Leg Curl Machine"]["suggestions"][0] == "Lever Lying Leg Curl"
+
+    # The user takes a closer match for squats and keeps "Leg Curl Machine": only that one is added.
+    for it in log.items:
+        if it["exercise_name"] == "Squats":
+            it["exercise_name"] = "Barbell Full Squat"
+    result = run(set_log.save(UID, GarminLogSetsRequest(activity=log.activity, items=log.items)))
+    assert created == [(UID, "Leg Curl Machine")] and result.added_exercises == ["Leg Curl Machine"]
+    assert result.message.endswith("Added to your exercises: Leg Curl Machine")
+
+    # Now it is in their database: reopening shows nothing new, and saving again adds nothing.
+    again = run(set_log.reopen(UID, result.session_id))
+    assert all(c["in_db"] for c in again.exercise_checks.values())
+    run(set_log.save(UID, GarminLogSetsRequest(activity=again.activity, session_id=result.session_id,
+                                               items=again.items)))
+    assert len(created) == 1
+    assert exercise_db.check_names(UID, ["lunges"])["lunges"]["suggestions"] == ["Dumbbell Walking Lunge"]
 
 
 def test_set_log_from_activity_cached_without_timeline():

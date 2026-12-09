@@ -38,7 +38,7 @@ MAX_NOTE_CHARS = 2000
 MAX_EXERCISES = 30
 MAX_ADDED_SETS = 10          # per exercise
 MAX_CACHED_MATCHES = 5
-PLAN_VERSION = "1"           # bump when the prompt or plan format changes: old cached plans are ignored
+PLAN_VERSION = "2"           # bump when the prompt or plan format changes: old cached plans are ignored
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 SYSTEM_PROMPT = """You line up a person's own notes about a gym workout with the sets their Garmin watch recorded.
@@ -48,6 +48,7 @@ You get:
 - WATCH SETS: every set the watch recorded, in time order, one per line:
   id | start time | watch's exercise guess | reps | weight | work seconds | rest seconds after | flag
 - KNOWN EXERCISE NAMES: names this person already uses in the app.
+- EXERCISE DATABASE NAMES: exercises in the app's database that share a word with the notes.
 
 What to trust:
 - The notes are the truth about WHICH exercises were done and in what order.
@@ -72,9 +73,12 @@ Your job: decide which watch sets belong to which exercise in the notes.
 - Leave a set out of both lists when it looks real but the notes do not mention it.
 - Skip things in the notes that are not sets (a run, a warm-up on a cardio machine, stretching).
 
-Exercise names: if a note clearly means one of the KNOWN EXERCISE NAMES, use that name exactly. Otherwise write
-what the person wrote as a short Title Case name ("leg curl machine" -> "Leg Curl Machine"). Do not make it more
-specific than the notes ("squats" is not "Barbell Back Squat" unless that is the only squat in the known names).
+Exercise names: if a note clearly means one of the KNOWN EXERCISE NAMES, use that name exactly. If not, and it
+clearly means one of the EXERCISE DATABASE NAMES, use that name exactly. Otherwise write what the person wrote
+as a short Title Case name ("leg curl machine" -> "Leg Curl Machine"); the app will offer to add it as a new
+exercise. Do not pick a name that is more specific than the notes: "squats" is not "Barbell Front Squat". Only
+choose a more specific name when it is the one obvious match (the only squat in the lists, or the same words
+plus the equipment the notes mention).
 
 Respond with ONLY this JSON:
 {
@@ -160,7 +164,8 @@ def _clock(iso: Optional[str]) -> str:
     return when.strftime("%H:%M:%S") if when else "-"
 
 
-def _message(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str) -> str:
+def _message(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str,
+             db_names: Optional[List[str]] = None) -> str:
     lines = []
     for it in sets:
         weight = f"{matching.format_weight(it['weight'])} {unit}" if it.get("weight") is not None else "-"
@@ -170,14 +175,16 @@ def _message(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str)
             str(it["reps"]) if it.get("reps") else "0", weight, secs(it.get("duration_s")),
             secs(it.get("rest_s")), "short" if it.get("accidental") else ""]).rstrip(" |"))
     return (f"NOTES:\n{text}\n\nWATCH SETS (weights in {unit}):\n" + "\n".join(lines)
-            + "\n\nKNOWN EXERCISE NAMES:\n" + json.dumps(known[:200]))
+            + "\n\nKNOWN EXERCISE NAMES:\n" + json.dumps(known[:200])
+            + "\n\nEXERCISE DATABASE NAMES:\n" + json.dumps(db_names or []))
 
 
-async def make_plan(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str) -> Dict[str, Any]:
+async def make_plan(text: str, sets: List[Dict[str, Any]], known: List[str], unit: str,
+                    db_names: Optional[List[str]] = None) -> Dict[str, Any]:
     """Ask the model how the notes line up with the watch sets. Raises NotesError."""
     generate = _generate or (lambda system, message: llm.generate(system, message, max_tokens=8192, temperature=0.1))
     try:
-        raw = await asyncio.to_thread(generate, SYSTEM_PROMPT, _message(text, sets, known, unit))
+        raw = await asyncio.to_thread(generate, SYSTEM_PROMPT, _message(text, sets, known, unit, db_names))
         plan = json.loads((raw or "").strip())
     except Exception as e:   # noqa: BLE001 - the import must still open without the model
         logger.warning(f"Garmin notes: model call failed: {e}")
@@ -205,7 +212,7 @@ def _amount(value: Any) -> Optional[float]:
     return round(n * 2) / 2 if 0 < n <= 2000 else None
 
 
-def apply(items: List[Dict[str, Any]], plan: Dict[str, Any], known: List[str]) -> Dict[str, Any]:
+def apply(items: List[Dict[str, Any]], plan: Dict[str, Any], known: List[str], db: Any = None) -> Dict[str, Any]:
     """Edit the set log in place the way the plan says. Returns a summary for the user.
 
     Only makes changes that are safe whatever the model answered: unknown or
@@ -224,7 +231,9 @@ def apply(items: List[Dict[str, Any]], plan: Dict[str, Any], known: List[str]) -
         name = re.sub(r"\s+", " ", str(ex.get("name") or "")).strip()[:100]
         if not name:
             continue
-        name = known_by_key.get(normalize(name), name)
+        # Spelled the way the person already uses it, else the way the exercise database has it.
+        name = (known_by_key.get(normalize(name)) or (db.find(name) if db else None)
+                or (name.title() if name.islower() else name))
         reps, weight = _count(ex.get("reps"), 999), _amount(ex.get("weight"))
         wanted = _count(ex.get("sets"), 50)
         ids = []
@@ -282,7 +291,7 @@ def _cache_key(external_id: str, text: str, sets: List[Dict[str, Any]]) -> str:
 
 async def match(user_id: str, external_id: str, started_at: datetime, items: List[Dict[str, Any]],
                 known: List[str], unit: str, tz_offset_minutes: Optional[int] = None,
-                text: Optional[str] = None) -> Dict[str, Any]:
+                text: Optional[str] = None, db: Any = None) -> Dict[str, Any]:
     """Line the day's notes up with a set log (edits `items` in place).
 
     `text` given: use it, and keep it as that day's notes. Otherwise use the
@@ -315,13 +324,13 @@ async def match(user_id: str, external_id: str, started_at: datetime, items: Lis
             return {**info, "status": "error",
                     "message": "You've reached today's limit for AI matching. The watch data is shown as recorded."}
         try:
-            plan = await make_plan(note_text, sets, known, unit)
+            plan = await make_plan(note_text, sets, known, unit, db.shortlist(note_text) if db else None)
         except NotesError:
             return {**info, "status": "error",
                     "message": "Couldn't match your notes this time. The watch data is shown as recorded."}
         ai_rate_limiter.record_request(user_id)
 
-    summary = apply(items, plan, known)
+    summary = apply(items, plan, known, db)
     if not summary["exercises"]:
         return {**info, "status": "error", "summary": summary,
                 "message": "Couldn't find any exercises in your notes. The watch data is shown as recorded."}
