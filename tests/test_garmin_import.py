@@ -9,6 +9,7 @@ Firestore stand-in. Fixtures are synthetic FIT files (tests/garmin_fit_builder.p
 import asyncio
 import io
 import json
+import os
 import sys
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -614,9 +615,29 @@ def test_set_log_opens_as_recorded_when_notes_cannot_be_matched():
         assert [(i["exercise_name"], i["included"]) for i in log.items] == plain
 
     notes._generate = None                                                               # no API key configured
-    import os
     os.environ.pop("GEMINI_API_KEY", None)
     assert open_log(sets=LEG_DAY_SETS).notes["status"] == "unavailable"
+
+
+def test_notes_model_falls_back_when_one_is_retired():
+    import types as pytypes
+    from google import genai
+    asked = []
+
+    class Models:
+        def generate_content(self, model, contents, config):
+            asked.append(model)
+            if model != "gemini-2.5-flash-lite":
+                raise RuntimeError("404 NOT_FOUND. This model is no longer available to new users.")
+            return pytypes.SimpleNamespace(text='{"exercises": []}')
+    real, genai.Client = genai.Client, lambda api_key=None: pytypes.SimpleNamespace(models=Models())
+    os.environ["GARMIN_NOTES_MODEL"] = "my-model"
+    try:
+        assert notes._call_gemini("system", "message") == '{"exercises": []}'
+        assert asked == ["my-model", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+    finally:
+        genai.Client = real
+        os.environ.pop("GARMIN_NOTES_MODEL", None)
 
 
 def test_set_log_from_activity_cached_without_timeline():

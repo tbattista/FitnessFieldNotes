@@ -39,7 +39,7 @@ MAX_EXERCISES = 30
 MAX_ADDED_SETS = 10          # per exercise
 MAX_CACHED_MATCHES = 5
 PLAN_VERSION = "1"           # bump when the prompt or plan format changes: old cached plans are ignored
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODELS = ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 SYSTEM_PROMPT = """You line up a person's own notes about a gym workout with the sets their Garmin watch recorded.
@@ -156,19 +156,35 @@ def is_available() -> bool:
 
 # ── the model ────────────────────────────────────────────────────────────────
 
+def _models() -> List[str]:
+    """Models to try, in order. GARMIN_NOTES_MODEL (if set) first; the last is the one the rest of the app uses."""
+    out = []
+    for name in (os.getenv("GARMIN_NOTES_MODEL"), *DEFAULT_MODELS):
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
 def _call_gemini(system: str, message: str) -> str:
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-    response = client.models.generate_content(
-        model=os.getenv("GARMIN_NOTES_MODEL") or DEFAULT_MODEL,
-        contents=[message],
-        config=types.GenerateContentConfig(
-            system_instruction=system, response_mime_type="application/json",
-            temperature=0.1, max_output_tokens=8192),
-    )
-    return response.text or ""
+    config = types.GenerateContentConfig(
+        system_instruction=system, response_mime_type="application/json",
+        temperature=0.1, max_output_tokens=8192)
+    models = _models()
+    for i, model in enumerate(models):
+        try:
+            response = client.models.generate_content(model=model, contents=[message], config=config)
+            return response.text or ""
+        except Exception as e:   # noqa: BLE001
+            # Google retires models: when this one is gone, the next may still answer.
+            gone = getattr(e, "code", None) == 404 or "NOT_FOUND" in str(e)
+            if not gone or i == len(models) - 1:
+                raise
+            logger.warning(f"Garmin notes: model {model} is not available, trying {models[i + 1]}")
+    return ""
 
 
 def _clock(iso: Optional[str]) -> str:
