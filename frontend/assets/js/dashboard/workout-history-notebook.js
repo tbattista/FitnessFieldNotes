@@ -329,9 +329,11 @@
         <div class="cc-panel" hidden></div>` : ''}`;
   }
 
-  function renderEntry(session, showDate, bests) {
+  const marginDate = date => `<small>${date.toLocaleDateString('en-US', { weekday: 'short' })}</small><b>${shortDate(date)}</b>`;
+
+  /** Title, lines and notes for one session. `home` is the session the entry belongs to. */
+  function entryBody(session, bests, home) {
     const isCardio = session._sessionType === 'cardio';
-    const date = sessionDate(session);
     const registry = window.ActivityTypeRegistry;
     const name = isCardio
       ? (session.activity_name || (registry ? registry.getName(session.activity_type) : session.activity_type) || 'Cardio')
@@ -354,20 +356,165 @@
     });
 
     return `
-      <article class="nb-entry" id="session-entry-${session.id}" data-session-id="${session.id}">
-        <div class="nb-date">${showDate ? `<small>${date.toLocaleDateString('en-US', { weekday: 'short' })}</small><b>${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</b>` : ''}</div>
-        <div class="nb-body">
           <h3 class="nb-title">
             <span>${esc(name)}</span>
             ${duration ? `<small>${duration}</small>` : ''}
             ${window.garminBadge ? window.garminBadge(session) : ''}
             ${entryMenu(session, isCardio)}
           </h3>
+          ${flipRow(session, home || session)}
           ${body}
-          ${notes.map(n => `<p class="nb-note">${esc(n)}</p>`).join('')}
-        </div>
+          ${notes.map(n => `<p class="nb-note">${esc(n)}</p>`).join('')}`;
+  }
+
+  function renderEntry(session, showDate, bests) {
+    return `
+      <article class="nb-entry" id="session-entry-${session.id}" data-session-id="${session.id}"${showDate ? ' data-show-date' : ''}>
+        <div class="nb-date">${showDate ? marginDate(sessionDate(session)) : ''}</div>
+        <div class="nb-body">${entryBody(session, bests)}</div>
       </article>`;
   }
+
+  /* ---------- flipping back through earlier sessions of the same kind ---------- */
+
+  const FLIP_BACK = 5;
+  let bestsCache = null;
+
+  const sameKind = (a, b) => {
+    if ((a._sessionType === 'cardio') !== (b._sessionType === 'cardio')) return false;
+    if (a._sessionType === 'cardio') return a.activity_type === b.activity_type;
+    return a.workout_id && b.workout_id ? a.workout_id === b.workout_id : a.workout_name === b.workout_name;
+  };
+
+  /** The entry's own session followed by up to five earlier ones of the same kind, newest first. */
+  function flipSeries(home) {
+    const all = window.ffn.workoutHistory.sessions || [];
+    const at = sessionDate(home).getTime();
+    const earlier = all
+      .filter(s => s.id !== home.id && sameKind(s, home) && sessionDate(s).getTime() <= at)
+      .sort((a, b) => sessionDate(b) - sessionDate(a))
+      .slice(0, FLIP_BACK);
+    return [home, ...earlier];
+  }
+
+  const clockSeconds = text => {
+    const m = /^(\d+):(\d{2})/.exec(String(text || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+
+  /** "vs Dec 7: 0.2 mi shorter · 0:22 faster · 4 bpm lower" — how the shown session differs from the entry's own. */
+  function compareLine(shown, home) {
+    if (shown.id === home.id || shown._sessionType !== 'cardio') return '';
+    const parts = [];
+    const unit = shown.distance_unit || 'mi';
+    const dist = num(shown.distance) !== null && num(home.distance) !== null && unit === (home.distance_unit || 'mi')
+      ? Math.round((num(shown.distance) - num(home.distance)) * 100) / 100 : null;
+    if (dist) parts.push(`${trimNum(Math.abs(dist))} <i>${esc(unit)}</i> ${dist > 0 ? 'longer' : 'shorter'}`);
+    const [paceA, paceB] = [clockSeconds(shown.pace_per_unit), clockSeconds(home.pace_per_unit)];
+    if (paceA !== null && paceB !== null && paceA !== paceB) {
+      parts.push(`${clock(Math.abs(paceA - paceB))} <i>/${esc(unit)}</i> ${paceA < paceB ? 'faster' : 'slower'}`);
+    }
+    const hr = num(shown.avg_heart_rate) !== null && num(home.avg_heart_rate) !== null
+      ? Math.round(num(shown.avg_heart_rate) - num(home.avg_heart_rate)) : null;
+    if (hr) parts.push(`${Math.abs(hr)} <i>bpm</i> ${hr > 0 ? 'higher' : 'lower'}`);
+    if (!parts.length) return '';
+    return `<div class="nb-compare"><i>vs ${esc(shortDate(sessionDate(home)))}:</i> ${parts.map(part => `<span>${part}</span>`).join(' <i>·</i> ')}</div>`;
+  }
+
+  /** "‹ Dec 3   1 of 4   Dec 7 ›": step back through earlier sessions of this kind, and forward again. */
+  function flipRow(shown, home) {
+    const series = flipSeries(home);
+    if (series.length < 2) return '';
+    const at = Math.max(0, series.findIndex(s => s.id === shown.id));
+    const earlier = series[at + 1];
+    const later = at > 0 ? series[at - 1] : null;
+    const label = s => esc(shortDate(sessionDate(s)));
+    return `
+          <div class="nb-flip" data-flip-at="${at}">
+            ${earlier ? `<button type="button" class="nb-flip-btn" data-flip="${earlier.id}" data-flip-dir="older"
+                    aria-label="Earlier one, ${label(earlier)}"><span aria-hidden="true">‹</span> ${label(earlier)}</button>` : '<span class="nb-flip-end">no earlier ones</span>'}
+            <span class="nb-flip-count">${at + 1} of ${series.length}</span>
+            ${later ? `<button type="button" class="nb-flip-btn" data-flip="${later.id}" data-flip-dir="newer"
+                    aria-label="Later one, ${label(later)}">${label(later)} <span aria-hidden="true">›</span></button>` : ''}
+          </div>
+          ${compareLine(shown, home)}`;
+  }
+
+  /** Show another session of the same kind in this entry's place (its own session brings it home). */
+  function flipEntry(entry, sessionId) {
+    const all = window.ffn.workoutHistory.sessions || [];
+    const home = all.find(s => s.id === entry.dataset.sessionId);
+    const shown = all.find(s => s.id === sessionId);
+    if (!home || !shown) return;
+    const body = entry.querySelector('.nb-body');
+    const chartsOpen = !!body.querySelector('.nb-cardio-more[aria-expanded="true"]');
+    const from = Number(body.querySelector('.nb-flip')?.dataset.flipAt || 0);
+    const away = shown.id !== home.id;
+
+    body.innerHTML = entryBody(shown, bestsCache || findBests(all), home);
+    entry.querySelector('.nb-date').innerHTML = away || entry.hasAttribute('data-show-date') ? marginDate(sessionDate(shown)) : '';
+    entry.classList.toggle('nb-looking-back', away);
+
+    // Keep the charts open across flips so two runs can be compared like for like
+    const more = body.querySelector('.nb-cardio-more');
+    if (chartsOpen && more && window.cardioCharts) window.cardioCharts.toggle(more, shown.id);
+
+    const to = Number(body.querySelector('.nb-flip')?.dataset.flipAt || 0);
+    body.classList.remove('nb-flip-older', 'nb-flip-newer');
+    void body.offsetWidth; // restart the animation
+    body.classList.add(to > from ? 'nb-flip-older' : 'nb-flip-newer');
+  }
+
+  function flipBy(entry, direction) {
+    const target = entry.querySelector(`.nb-flip button[data-flip-dir="${direction}"]`);
+    if (target) flipEntry(entry, target.dataset.flip);
+    return !!target;
+  }
+
+  document.addEventListener('click', event => {
+    const btn = event.target.closest('.nb-flip button[data-flip]');
+    if (!btn) return;
+    const entry = btn.closest('.nb-entry');
+    const direction = btn.dataset.flipDir;
+    flipEntry(entry, btn.dataset.flip);
+    // Keep the keyboard on the same arrow so it can be pressed again
+    (entry.querySelector(`.nb-flip button[data-flip-dir="${direction}"]`)
+      || entry.querySelector('.nb-flip button[data-flip]'))?.focus({ preventScroll: true });
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const row = event.target.closest && event.target.closest('.nb-flip');
+    if (!row) return;
+    event.preventDefault();
+    const entry = row.closest('.nb-entry');
+    const direction = event.key === 'ArrowLeft' ? 'older' : 'newer';
+    flipBy(entry, direction);
+    (entry.querySelector(`.nb-flip button[data-flip-dir="${direction}"]`)
+      || entry.querySelector('.nb-flip button[data-flip]'))?.focus({ preventScroll: true });
+  });
+
+  // Swipe an entry sideways: right for the one before, left to come back.
+  // Charts keep their own touch (reading a moment), so swipes that start on one are left alone.
+  let swipe = null;
+  document.addEventListener('touchstart', event => {
+    const entry = event.target.closest && event.target.closest('.nb-entry');
+    swipe = null;
+    if (!entry || event.touches.length !== 1 || !entry.querySelector('.nb-flip')) return;
+    if (event.target.closest('.cc-strip, .cc-route, .nb-ledger, .dropdown-menu, svg')) return;
+    swipe = { entry, x: event.touches[0].clientX, y: event.touches[0].clientY };
+  }, { passive: true });
+  document.addEventListener('touchend', event => {
+    if (!swipe) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - swipe.x;
+    const dy = touch.clientY - swipe.y;
+    const { entry } = swipe;
+    swipe = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    flipBy(entry, dx > 0 ? 'older' : 'newer');
+  }, { passive: true });
 
   /* ---------- page ---------- */
 
@@ -412,7 +559,7 @@
 
     if (state.isAllMode && window.cardioCharts) html += window.cardioCharts.weeks(all);
 
-    const bests = findBests(all);
+    const bests = bestsCache = findBests(all);
     let currentWeek = null;
     let currentDay = null;
     let open = false;

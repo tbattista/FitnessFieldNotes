@@ -431,6 +431,65 @@
   stroke: none;
 }
 
+/* ---------- Flip back through earlier sessions of the same kind ---------- */
+.nb-flip {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: -0.1rem 0 0.45rem;
+  font-family: var(--nb-mono);
+  font-size: 0.75rem;
+  color: var(--nb-faint);
+}
+.nb-flip-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted currentColor;
+  padding: 0.3rem 0 0.05rem;
+  font: inherit;
+  color: var(--nb-accent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nb-flip-btn:focus-visible {
+  outline: 2px solid var(--nb-accent);
+  outline-offset: 3px;
+}
+.nb-flip-count {
+  white-space: nowrap;
+}
+.nb-compare {
+  margin: 0 0 0.45rem;
+  font-family: var(--nb-mono);
+  font-size: 0.8rem;
+  color: var(--nb-ink);
+}
+.nb-compare span {
+  white-space: nowrap;
+}
+.nb-compare i {
+  font-style: normal;
+  color: var(--nb-faint);
+}
+/* Looking at an earlier one: its date in the margin is the mark */
+.nb-looking-back .nb-date,
+.nb-looking-back .nb-date small {
+  color: var(--nb-accent);
+}
+@keyframes nb-flip-older {
+  from { opacity: 0; transform: translateX(-10px); }
+}
+@keyframes nb-flip-newer {
+  from { opacity: 0; transform: translateX(10px); }
+}
+.nb-flip-older { animation: nb-flip-older 0.16s ease-out; }
+.nb-flip-newer { animation: nb-flip-newer 0.16s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .nb-flip-older,
+  .nb-flip-newer { animation: none; }
+}
+
 /* ---------- Phone ---------- */
 @media (max-width: 767.98px) {
   .history-notebook .nb-page {

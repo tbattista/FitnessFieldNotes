@@ -65,6 +65,8 @@ Numbers are always mono so columns line up. Headings and notes are the only seri
 
 **Entry.** A two-column grid: the date margin (4rem, 3.3rem on phones) and the body. The date is written out, "TUE" over "Dec 8", in full ink (never a lone number, never faded), starts at the same left edge as the section heading, and follows a long entry down the margin as the page scrolls. A second entry on the same day leaves the margin empty. Entries are separated by a hairline, never by cards.
 
+**Flipping back.** An entry with earlier sessions of the same kind (same activity for cardio, same workout for lifts) carries a small mono line under its title: `‹ Dec 3   1 of 4`. The arrows, a sideways swipe, or the arrow keys show the one before in the entry's place, up to five back; open charts stay open. While looking back, the margin date turns the accent colour and a cardio entry adds one line of words, "vs Dec 7: 0:22 /mi slower". Nothing else on the page moves.
+
 **Line with a leader.** `name ..... numbers  mark`. The dotted leader fills the gap. On phones the lift lines drop the leader and stack name over numbers; the records list keeps it.
 
 **One step back.** Detail opens under the thing it belongs to: tap a lift for its ledger, tap the link under a run for its charts. The opener is plain text with a dotted underline that turns accent when open. No chevrons, no accordions with headers.
