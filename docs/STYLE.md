@@ -63,7 +63,7 @@ Numbers are always mono so columns line up. Headings and notes are the only seri
 
 **Section heading.** Serif title on the left, a one-line summary on the right, a 1px ink rule underneath. Weeks and the records list both use it.
 
-**Entry.** A two-column grid: the date margin (4rem, 3.3rem on phones) and the body. The date reads "8 TUE" on one line, starts at the same left edge as the section heading, and sits on the title's baseline. A second entry on the same day leaves the margin empty. Entries are separated by a hairline, never by cards.
+**Entry.** A two-column grid: the date margin (4rem, 3.3rem on phones) and the body. The date is written out, "TUE" over "Dec 8", in full ink (never a lone number, never faded), starts at the same left edge as the section heading, and follows a long entry down the margin as the page scrolls. A second entry on the same day leaves the margin empty. Entries are separated by a hairline, never by cards.
 
 **Line with a leader.** `name ..... numbers  mark`. The dotted leader fills the gap. On phones the lift lines drop the leader and stack name over numbers; the records list keeps it.
 

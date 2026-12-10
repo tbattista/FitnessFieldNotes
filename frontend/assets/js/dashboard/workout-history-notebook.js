@@ -355,7 +355,7 @@
 
     return `
       <article class="nb-entry" id="session-entry-${session.id}" data-session-id="${session.id}">
-        <div class="nb-date">${showDate ? `<b>${date.getDate()}</b><small>${date.toLocaleDateString('en-US', { weekday: 'short' })}</small>` : ''}</div>
+        <div class="nb-date">${showDate ? `<small>${date.toLocaleDateString('en-US', { weekday: 'short' })}</small><b>${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</b>` : ''}</div>
         <div class="nb-body">
           <h3 class="nb-title">
             <span>${esc(name)}</span>

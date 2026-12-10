@@ -72,7 +72,7 @@
   display: grid;
   grid-template-columns: 4rem minmax(0, 1fr);
   column-gap: 1rem;
-  align-items: baseline;
+  align-items: start;
   padding: 1rem 0 0.9rem;
   scroll-margin-top: 5rem;
 }
@@ -83,24 +83,28 @@
   background: color-mix(in srgb, var(--nb-accent) 8%, transparent);
 }
 
-/* "8 TUE" on one line, starting at the same left edge as the week heading */
+/* "TUE" over "Dec 8": the whole date, in ink, at the week heading's left edge.
+   It follows a long entry down the margin so the day is never out of sight. */
 .nb-date {
-  display: flex;
-  align-items: baseline;
-  gap: 0.3rem;
+  position: sticky;
+  top: 4.25rem;
+  padding-top: 0.2rem;
   white-space: nowrap;
-}
-.nb-date b {
-  font-family: var(--nb-serif);
-  font-weight: 500;
-  font-size: 1.5rem;
-  line-height: 1;
+  color: var(--nb-ink);
 }
 .nb-date small {
-  font-size: 0.65rem;
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--nb-soft);
+}
+.nb-date b {
+  display: block;
+  font-family: var(--nb-serif);
+  font-weight: 500;
+  font-size: 1rem;
+  line-height: 1.25;
 }
 
 .nb-title {
@@ -435,9 +439,6 @@
   .nb-entry {
     grid-template-columns: 3.3rem minmax(0, 1fr);
     column-gap: 0.7rem;
-  }
-  .nb-date b {
-    font-size: 1.25rem;
   }
   /* Name on its own line, numbers underneath: neither has to squeeze the other */
   .nb-lift {
