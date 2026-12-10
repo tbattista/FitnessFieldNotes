@@ -17,7 +17,8 @@
 }
 
 /* ---------- The page ---------- */
-.history-notebook .nb-page {
+.history-notebook .nb-page,
+.history-notebook .nb-records {
   --nb-ink: var(--bs-heading-color, #2b2a28);
   --nb-soft: var(--bs-secondary-color, #6f6a63);
   --nb-faint: color-mix(in srgb, var(--nb-soft) 60%, transparent);
@@ -25,7 +26,8 @@
   --nb-accent: var(--bs-primary, #c4764e);
   --nb-serif: "Newsreader", "Iowan Old Style", Georgia, serif;
   --nb-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
-
+}
+.history-notebook .nb-page {
   background: var(--bs-card-bg, #fff);
   border: 1px solid var(--nb-rule);
   border-radius: 0.5rem;
@@ -253,6 +255,178 @@
   margin: 0.5rem 3.9rem 0 0;
 }
 
+/* ---------- Personal records: a written list, with a sketch of the major lifts ---------- */
+.nb-records {
+  margin: 0 0 1.25rem;
+  padding: 1.1rem 1.25rem 0.9rem;
+  background: var(--bs-card-bg, #fff);
+  border: 1px solid var(--nb-rule);
+  border-radius: 0.5rem;
+  color: var(--nb-ink);
+}
+.nb-records-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--nb-ink);
+}
+.nb-records-head h2 {
+  font-family: var(--nb-serif);
+  font-weight: 500;
+  font-size: 1.25rem;
+  margin: 0;
+  color: var(--nb-ink);
+}
+.nb-records-head h2 span {
+  font-size: 0.95rem;
+  color: var(--nb-faint);
+  margin-left: 0.4rem;
+}
+.nb-records-head p,
+.nb-records-empty p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--nb-soft);
+}
+.nb-records-head p {
+  display: flex;
+  gap: 0.9rem;
+}
+.nb-records-empty {
+  padding: 0.9rem 1.25rem;
+}
+.nb-records-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  font-size: 0.8rem;
+  color: var(--nb-soft);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.nb-records-link:hover {
+  color: var(--nb-accent);
+}
+.nb-records-link:focus-visible,
+.nb-record:focus-visible {
+  outline: 2px solid var(--nb-accent);
+  outline-offset: 2px;
+}
+.nb-records .pr-chips-collapsible {
+  max-height: none;
+  overflow: visible;
+}
+.nb-records .pr-chips-collapsible.collapsed {
+  display: none;
+}
+.nb-records .pr-collapse-btn:hover {
+  background: none;
+}
+.nb-records-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  column-gap: 2rem;
+}
+.nb-records-list li {
+  border-bottom: 1px solid var(--nb-rule);
+}
+.nb-record {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nb-record:hover .nb-record-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nb-record-fig {
+  flex: 0 0 2.9rem;
+  align-self: center;
+  height: 3.2rem;
+}
+/* The leader stays on phones here: it carries the eye from the lift to its number */
+.nb-record .nb-dots {
+  display: block;
+}
+.nb-record-what {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.nb-record-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-record-date {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--nb-soft);
+}
+.nb-record-value {
+  font-family: var(--nb-mono);
+  font-size: 0.95rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nb-record-value i {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--nb-faint);
+}
+
+/* Lift sketches (lift-sketch.js): ink lines, the weight in the accent colour */
+.lift-sketch {
+  display: block;
+  height: 100%;
+  width: auto;
+  overflow: visible;
+}
+.lift-sketch path,
+.lift-sketch circle {
+  fill: none;
+  stroke: var(--nb-ink, currentColor);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lift-sketch .ls-floor {
+  stroke: var(--nb-rule, currentColor);
+  stroke-width: 1;
+}
+.lift-sketch .ls-prop {
+  stroke: var(--nb-soft, currentColor);
+  stroke-width: 1.5;
+}
+.lift-sketch .ls-head {
+  fill: var(--bs-card-bg, #fff);
+}
+.lift-sketch .ls-plate {
+  fill: var(--bs-card-bg, #fff);
+  stroke: var(--nb-accent, #c4764e);
+  stroke-width: 2.2;
+}
+.lift-sketch .ls-hub {
+  fill: var(--nb-accent, #c4764e);
+  stroke: none;
+}
+
 /* ---------- Phone ---------- */
 @media (max-width: 767.98px) {
   .history-notebook .nb-page {
@@ -324,5 +498,12 @@
   /* Keep the last entries clear of the floating Log Session button */
   .history-notebook #sessionHistoryContainer {
     padding-bottom: 4rem;
+  }
+  /* On phones the records come after the log, so they need the same clearance */
+  .history-notebook #prSectionContainer {
+    padding-bottom: 4.5rem;
+  }
+  .nb-records {
+    padding: 0.9rem 0.9rem 0.6rem;
   }
 }

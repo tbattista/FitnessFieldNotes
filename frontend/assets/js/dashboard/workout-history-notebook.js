@@ -44,6 +44,8 @@
     localStorage.setItem(STORAGE_KEY, view);
     applyView(view);
     if (window.ffn?.workoutHistory?.sessions) window.renderSessionHistory();
+    // The records section has its own look in each view
+    if (window.ffn?.workoutHistory?.personalRecords && window.renderPRSection) window.renderPRSection();
   }
 
   // On phones the record cards sit above the log. In notebook view the log

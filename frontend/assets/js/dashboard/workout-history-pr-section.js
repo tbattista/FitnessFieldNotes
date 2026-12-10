@@ -1,7 +1,9 @@
 /**
  * Workout History - Personal Records Section
- * Renders horizontal scrolling PR chips at the top of the history page
- * @version 2.1.0
+ * Classic view: horizontal scrolling PR chips at the top of the history page.
+ * Notebook view: a written list, one line per record, with a small sketch of
+ * the major lifts (components/lift-sketch.js).
+ * @version 2.2.0
  */
 
 /** Rewrite external ExerciseDB CDN URLs to local proxy */
@@ -223,6 +225,75 @@ function _getOrderedRecords(records, savedRecordIds) {
 /** Track drag-and-drop reorder mode */
 let _prReorderMode = false;
 
+/* ============================================
+   NOTEBOOK VIEW: records as a written list
+   ============================================ */
+
+function _isNotebookView() {
+  return document.documentElement.classList.contains('history-notebook');
+}
+
+/** "Nov 3", with the year when it is not this one. */
+function _notebookPRDate(dateStr) {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  if (isNaN(date)) return '';
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString('en-US', sameYear
+    ? { month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function _renderNotebookPRSection(container, orderedRecords) {
+  const sketch = window.liftSketch;
+  const isCollapsed = localStorage.getItem('ffn_pr_section_visible') === 'false';
+
+  if (orderedRecords.length === 0) {
+    container.innerHTML = `
+      <section class="nb-records nb-records-empty">
+        <p>No personal records written down yet.
+          <button type="button" class="nb-records-link" onclick="showAddPRModal()">Add your first</button></p>
+      </section>`;
+    return;
+  }
+
+  const rows = orderedRecords.map(pr => {
+    const kind = sketch ? sketch.kindOf(pr.exercise_name) : null;
+    const date = _notebookPRDate(pr.session_date || pr.marked_at);
+    return `
+      <li>
+        <button type="button" class="nb-record" data-pr-id="${escapeHtml(pr.id)}" ${kind ? 'data-lift-play' : ''}
+                onclick="editPRValue('${escapeHtml(pr.id)}')" title="Edit this record">
+          <span class="nb-record-fig">${kind ? sketch.svg(kind, { label: '' }) : ''}</span>
+          <span class="nb-record-what">
+            <span class="nb-record-name">${escapeHtml(pr.exercise_name)}</span>
+            ${date ? `<small class="nb-record-date">${escapeHtml(date)}</small>` : ''}
+          </span>
+          <span class="nb-dots" aria-hidden="true"></span>
+          <span class="nb-record-value">${escapeHtml(pr.value)} <i>${escapeHtml(pr.value_unit)}</i></span>
+        </button>
+      </li>`;
+  }).join('');
+
+  const count = `${orderedRecords.length} ${orderedRecords.length === 1 ? 'record' : 'records'}`;
+  container.innerHTML = `
+    <section class="nb-records">
+      <header class="nb-records-head">
+        <h2>Personal records <span>${count}</span></h2>
+        <p>
+          <button type="button" class="nb-records-link" onclick="showAddPRModal()">Add</button>
+          <button type="button" class="nb-records-link" onclick="openPRReorderOffcanvas()">Reorder</button>
+          <button type="button" class="nb-records-link pr-collapse-btn" onclick="togglePRSection()"
+                  title="${isCollapsed ? 'Show PRs' : 'Hide PRs'}">${isCollapsed ? 'Show' : 'Hide'}</button>
+        </p>
+      </header>
+      <div class="pr-chips-collapsible${isCollapsed ? ' collapsed' : ''}">
+        <ol class="nb-records-list">${rows}</ol>
+      </div>
+    </section>`;
+  if (sketch) sketch.wire(container);
+}
+
 /**
  * Render the PR chips section at the top of the history page
  * Called on page load and whenever PRs change
@@ -233,6 +304,12 @@ async function renderPRSection() {
 
   const state = window.ffn.workoutHistory;
   const records = Array.from(state.personalRecords.values());
+
+  if (_isNotebookView()) {
+    container.style.display = '';
+    _renderNotebookPRSection(container, _getOrderedRecords(records, state.prRecordIds));
+    return;
+  }
 
   if (records.length === 0) {
     container.style.display = '';

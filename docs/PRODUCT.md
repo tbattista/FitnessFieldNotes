@@ -52,6 +52,7 @@ Technical detail lives in `CLAUDE.md` and `README.md`.
 - Dates in the margin, entries on the lines, small annotations at the edge.
 - A serif for headings and notes, a monospace for numbers so columns line up, the existing sans for everything else.
 - Warm paper background, dark ink, terracotta (`#C4764E`) as the only accent.
+- The working rules (tokens, type, layout patterns, charts, sketches) are in `docs/STYLE.md`.
 
 ## Open questions
 
@@ -65,3 +66,4 @@ Technical detail lives in `CLAUDE.md` and `README.md`.
 |------|----------|
 | 2026-12-05 | Document started. Direction set: notebook, not dashboard. History page is the first page to be reworked against it (see `docs/proposals/history-notebook.md`). |
 | 2026-12-09 | Cardio from a watch gets charts, where numbers cannot say the same thing: the route coloured by pace, pace and heart rate over time, splits, heart-rate zones. They sit one tap behind the run's entry; only a small route sketch shows on the page. Weekly running distance and pace sit above the log as one small strip. |
+| 2026-12-10 | Personal records in the notebook view are a written list, not cards with exercise GIFs. The major lifts get a small ink sketch that performs two reps when pointed at. Style rules now live in `docs/STYLE.md`. |

@@ -129,6 +129,7 @@ frontend/
 **Exercise card rendering**: `frontend/assets/js/components/exercise-card-renderer.js`
 **Auth flow**: `frontend/assets/js/services/auth-service.js`
 **Firebase config**: `frontend/assets/js/app-config.js`
+**Notebook look (History, cardio charts, lift sketches)**: follow `docs/STYLE.md`; product direction is in `docs/PRODUCT.md`
 
 ## Environment Variables
 Required in `.env`:
