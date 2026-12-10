@@ -131,4 +131,23 @@ test.describe('History notebook view', () => {
     await squat.click();
     await expect(ledger).toHaveCount(0);
   });
+
+  test('the date sits on one line, level with the title and under the week heading', async ({ page }) => {
+    await openHistory(page);
+    await page.evaluate(() => window.setHistoryView('notebook'));
+    const entry = page.locator('#sessionHistoryContainer .nb-entry').first();
+    const box = sel => entry.locator(sel).evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, bottom: r.bottom };
+    });
+    const [num, day, title] = [await box('.nb-date b'), await box('.nb-date small'), await box('.nb-title > span')];
+    const headLeft = await page.locator('#sessionHistoryContainer .nb-week-head h2').first()
+      .evaluate(el => el.getBoundingClientRect().left);
+    expect(day.left).toBeGreaterThan(num.right);                    // "8 TUE", day after the number
+    expect(Math.abs(day.bottom - num.bottom)).toBeLessThan(8);      // on the same line, not underneath
+    expect(Math.abs(num.left - headLeft)).toBeLessThan(1);          // starts where "This week" starts
+    expect(day.right).toBeLessThanOrEqual(title.left);              // clear of the workout name
+    await expect(entry.locator('.nb-date b')).toHaveCSS('font-size', /^(20|24)px$/);
+    await expect(entry.locator('.nb-date small')).toHaveCSS('text-transform', 'uppercase');
+  });
 });
